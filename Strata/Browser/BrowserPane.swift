@@ -62,6 +62,8 @@ final class PanesViewController: NSViewController, NSSplitViewDelegate {
         split.isVertical = true
         split.dividerStyle = .thin
         split.delegate = self
+        // Some size until the window gives it one; a pane can't be laid out in none.
+        split.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         view = split
     }
 
@@ -72,6 +74,13 @@ final class PanesViewController: NSViewController, NSSplitViewDelegate {
         }
         for content in contents where content.parent == nil {
             addChild(content)
+            // In its half from the start: laid out with no width first, its contents can't
+            // all fit and break their constraints.
+            if contents.count > 1, split.bounds.width > 0 {
+                let half = NSSize(width: ((split.bounds.width - split.dividerThickness) / 2).rounded(), height: split.bounds.height)
+                split.arrangedSubviews.first?.setFrameSize(half)
+                content.view.frame = NSRect(origin: NSPoint(x: half.width + split.dividerThickness, y: 0), size: half)
+            }
             split.addArrangedSubview(content.view)
             needsEqualWidths = contents.count > 1
         }
@@ -84,8 +93,10 @@ final class PanesViewController: NSViewController, NSSplitViewDelegate {
         guard needsEqualWidths, split.bounds.width > 0 else { return }
         needsEqualWidths = false
         split.setPosition(((split.bounds.width - split.dividerThickness) / 2).rounded(), ofDividerAt: 0)
-        split.layoutSubtreeIfNeeded()
-        children.forEach { ($0 as? BrowserContentViewController)?.list.fitColumns() }
+        for case let content as BrowserContentViewController in children {
+            content.view.layoutSubtreeIfNeeded()
+            content.fitWidth()
+        }
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
@@ -95,6 +106,73 @@ final class PanesViewController: NSViewController, NSSplitViewDelegate {
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
         proposed - Self.minimumPaneWidth
     }
+}
+
+/// Across the top of each pane when there are two: its close button, and its account.
+final class PaneHeaderView: NSBox {
+    var onClose: (() -> Void)?
+    var name = "" { didSet { label.stringValue = name } }
+    var isActive = false {
+        didSet {
+            fillColor = isActive ? .controlAccentColor.withAlphaComponent(0.18) : .clear
+            label.textColor = isActive ? .labelColor : .secondaryLabelColor
+        }
+    }
+
+    let closeButton = NSButton()
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        boxType = .custom
+        borderWidth = 0
+        cornerRadius = 0
+        contentViewMargins = .zero
+        fillColor = .clear
+
+        let closeName = String(localized: "Close Pane")
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: closeName)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        closeButton.isBordered = false
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.toolTip = closeName
+        closeButton.setAccessibilityLabel(closeName)
+        closeButton.target = self
+        closeButton.action = #selector(close)
+
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let line = NSBox()
+        line.boxType = .separator
+        for view in [closeButton, label, line] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        // Panes start with no width, so what's across them can't insist on any.
+        let labelEnd = label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -28)
+        labelEnd.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 26),
+            closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            closeButton.widthAnchor.constraint(equalToConstant: 20),
+            closeButton.heightAnchor.constraint(equalToConstant: 20),
+            label.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 4),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            labelEnd,
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: bottomAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func close() { onClose?() }
 }
 
 /// A pane's root view. Clicks nothing else wanted (a message, the space around it) come

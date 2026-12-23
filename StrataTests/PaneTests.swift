@@ -62,6 +62,53 @@ struct PaneTests {
         }
     }
 
+    /// Loading isn't enough: a new pane once listed everything into a strip a few points
+    /// tall. It took a real window on screen, in a folder, to show it.
+    @Test("A second pane's rows get the pane's height, in either view", arguments: [BrowseMode.list, .columns])
+    func fillsPane(mode: BrowseMode) async throws {
+        let account = StrataDefaults.lastAccount, location = StrataDefaults.lastLocation, saved = StrataDefaults.browseMode
+        let store = MemoryProvider(["one": ["docs/deep/a.txt": "1", "docs/deep/b.txt": "2"]])
+        let controller = BrowserWindowController(isPrimary: false)
+        let browser = controller.browser, window = try #require(controller.window)
+        browser.makeProvider = { _ in store }
+        window.setContentSize(NSSize(width: 1300, height: 700))
+        controller.showWindow(nil)
+        mode == .columns ? browser.showAsColumns(nil) : browser.showAsList(nil)
+        func loaded(_ pane: BrowserPane) -> Bool {
+            mode == .columns ? pane.content.columns.openColumnLocations.count == 3 && pane.content.columns.itemCount == 2
+                : pane.content.list.displayedObjects.count == 2
+        }
+        browser.connect(account: store.account, restoring: BrowserLocation(container: "one", prefix: "docs/deep/"))
+        await settle { loaded(browser.panes[0]) }
+        browser.toggleSecondPane(nil)
+        await settle { loaded(browser.panes[1]) }
+        window.layoutIfNeeded()
+        for pane in browser.panes {
+            let surface = mode == .columns ? pane.content.columns.view : pane.content.list.view
+            #expect(loaded(pane) && surface.frame.height > pane.content.view.frame.height - 120)
+            #expect(!pane.content.header.isHidden && pane.content.header.name == "acct")
+        }
+        browser.cancelPendingWork()
+        window.close()
+        StrataDefaults.lastAccount = account
+        StrataDefaults.lastLocation = location
+        StrataDefaults.browseMode = saved
+    }
+
+    @Test("Each pane's close button closes that pane, active or not", arguments: [0, 1])
+    func closeButton(index: Int) async throws {
+        try await browsing { browser, _, _ in
+            browser.toggleSecondPane(nil)
+            await settle { rows(browser.panes[1]) == ["a.txt", "docs/"] }
+            let kept = browser.panes[1 - index]
+            browser.panes[index].content.header.closeButton.performClick(nil)
+            #expect(browser.panes.count == 1 && browser.activePane === kept)
+            #expect(kept.content.standing == .alone && kept.content.header.isHidden)
+            browser.view.layoutSubtreeIfNeeded()
+            #expect(kept.content.view.frame.width >= 400 && rows(kept) == ["a.txt", "docs/"])
+        }
+    }
+
     @Test("The sidebar, title and Back follow the active pane")
     func follows() async throws {
         try await browsing { browser, here, there in
