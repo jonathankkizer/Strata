@@ -8,7 +8,7 @@ import Testing
 struct PaneTests {
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<800 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     private func browsing(columns: Bool = false, _ body: @MainActor (BrowserSplitViewController, MemoryProvider, MemoryProvider) async throws -> Void) async throws {

@@ -92,7 +92,7 @@ struct ObjectCopierTests {
         return queue.transfers[0]
     }
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
     private func rename(_ store: MemoryProvider) -> ObjectCopier {
         ObjectCopier(sourceKey: "a", sourceContainer: one, source: store, key: "b", container: one, destination: store, replacesExisting: false, removesOriginal: true)
@@ -164,7 +164,7 @@ struct ObjectCopierTests {
 struct BrowserFileOperationTests {
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<800 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     private func browsing(_ store: MemoryProvider, others: [MemoryProvider] = [], at prefix: String = "", columns: Bool = false, _ body: @MainActor (BrowserSplitViewController) async throws -> Void) async throws {

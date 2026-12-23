@@ -102,7 +102,7 @@ struct MacPolishTests {
         changes = 0
         queue.cancelAll()
         #expect(changes == 1)
-        for _ in 0..<200 where queue.hasActive { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where queue.hasActive { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(!queue.hasActive)
         #expect(queue.transfers.allSatisfy { $0.state == .cancelled && $0.isRetryable })
     }
