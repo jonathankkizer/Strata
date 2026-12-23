@@ -123,8 +123,9 @@ struct S3RESTClient: Sendable {
                 continuationToken: token,
                 maxKeys: maxKeys
             )
-            all.append(contentsOf: page.objects)
-            await onPage?(page.objects)
+            // Handed over or collected, not both: a second copy of a huge folder is
+            // memory nobody reads.
+            if let onPage { await onPage(page.objects) } else { all.append(contentsOf: page.objects) }
             token = page.isTruncated ? page.continuationToken : nil
             // Neither can be followed, and the second would spin forever. An error, not
             // an early end: a folder delete works from this list.
@@ -188,7 +189,7 @@ struct S3RESTClient: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             // A resumed request replays the original's signature, which S3 only
             // honours for about fifteen minutes.
-            if resumed { throw DownloadResumeRejected() }
+            if resumed, !RetryPolicy.isTransient(status: http.statusCode) { throw DownloadResumeRejected() }
             // A failed GET still writes S3's error XML to the temp file.
             let body = (try? String(contentsOf: temporaryURL, encoding: .utf8)) ?? ""
             throw Self.failure(
@@ -616,10 +617,13 @@ struct S3RESTClient: Sendable {
     /// session ended early, or keys rotated. Dropping them and asking the CLI once
     /// more costs one request, and saves the user from reconnecting.
     private func retryingOnceIfRejected<T>(_ attempt: () async throws -> T) async throws -> T {
+        let started = Date()
         do {
             return try await attempt()
         } catch StorageProviderError.unauthorized {
-            await credentialSource.invalidate()
+            // Only what this attempt could have used: several requests refused together
+            // would otherwise each throw away the replacement the first one fetched.
+            await credentialSource.invalidate(issuedBefore: started)
             return try await attempt()
         }
     }
@@ -695,7 +699,9 @@ struct S3RESTClient: Sendable {
         signedRegion: String
     ) -> any Error {
         let code = S3ErrorXMLParser.code(in: body)
+        // The header usually; a wrongly signed request can get it only in the body.
         let region = response.value(forHTTPHeaderField: "x-amz-bucket-region")
+            ?? S3ErrorXMLParser.element("Region", in: body)
 
         // A mismatched `x-amz-bucket-region` means the wrong region, whatever status
         // came with it — checked first because real S3 does not answer a cross-region

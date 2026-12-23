@@ -47,8 +47,12 @@ protocol AzureTokenSource: Sendable {
     func token(asOf now: Date) async throws -> AzureAccessToken
     /// Forget any cached token, because the service just refused it.
     func invalidate() async
+    /// The same, unless what's cached was fetched after `date`, and so wasn't what was
+    /// refused.
+    func invalidate(issuedBefore date: Date) async
 }
 
 extension AzureTokenSource {
     func invalidate() async {}
+    func invalidate(issuedBefore date: Date) async { await invalidate() }
 }

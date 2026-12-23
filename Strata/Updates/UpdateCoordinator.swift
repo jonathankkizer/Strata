@@ -159,10 +159,9 @@ final class UpdateCoordinator {
             offerSkip: !isManual
         ) {
         case .viewRelease:
-            // The URL comes from api.github.com over HTTPS, so this is belt-and-braces
-            // — but it guarantees NSWorkspace is never handed a file:// URL even if
-            // some future path widens where releases come from.
-            if release.htmlURL.scheme == "https" {
+            // The URL comes from api.github.com over HTTPS, so this is belt-and-braces,
+            // but a download page anywhere else is never one to send someone to.
+            if release.htmlURL.scheme == "https", release.htmlURL.host == "github.com" {
                 NSWorkspace.shared.open(release.htmlURL)
             }
         case .skipVersion:

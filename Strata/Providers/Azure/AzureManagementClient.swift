@@ -43,6 +43,11 @@ struct AzureManagementClient: Sendable {
     let session: URLSession
     /// Overridable for sovereign clouds.
     let baseURL: URL
+    let retryPolicy: RetryPolicy
+
+    /// Subscriptions asked about at once. A large tenant has dozens, and asking about
+    /// all of them together is what gets a client throttled.
+    private static let concurrency = 8
 
     private static let subscriptionsAPIVersion = "2020-01-01"
     private static let storageAPIVersion = "2023-01-01"
@@ -52,11 +57,13 @@ struct AzureManagementClient: Sendable {
     init(
         tokenSource: any AzureTokenSource,
         session: URLSession = .strataPrivate,
-        baseURL: URL = URL(string: "https://management.azure.com")!
+        baseURL: URL = URL(string: "https://management.azure.com")!,
+        retryPolicy: RetryPolicy = .standard
     ) {
         self.tokenSource = tokenSource
         self.session = session
         self.baseURL = baseURL
+        self.retryPolicy = retryPolicy
     }
 
     // MARK: - Subscriptions
@@ -111,23 +118,34 @@ struct AzureManagementClient: Sendable {
     }
 
     /// Every storage account across every visible subscription, enumerated
-    /// concurrently. A subscription the identity can't read is skipped rather than
-    /// failing the whole listing.
+    /// concurrently. A subscription that can't be read is skipped rather than failing
+    /// the whole listing, but if that leaves nothing at all the reason is thrown: an
+    /// empty list would say there are no accounts.
     func listAllStorageAccounts() async throws -> [StorageAccountRef] {
         let subscriptions = try await listSubscriptions()
 
-        let accounts = try await withThrowingTaskGroup(of: [StorageAccountRef].self) { group in
-            for subscription in subscriptions {
+        let (accounts, failure) = await withTaskGroup(of: Result<[StorageAccountRef], any Error>.self) { group in
+            var remaining = subscriptions.makeIterator()
+            func addNext() {
+                guard let subscription = remaining.next() else { return }
                 group.addTask {
-                    (try? await listStorageAccounts(in: subscription)) ?? []
+                    do { return .success(try await listStorageAccounts(in: subscription)) } catch { return .failure(error) }
                 }
             }
+            for _ in 0..<Self.concurrency { addNext() }
             var all: [StorageAccountRef] = []
-            for try await batch in group {
-                all.append(contentsOf: batch)
+            var failure: (any Error)?
+            for await result in group {
+                switch result {
+                case .success(let batch): all.append(contentsOf: batch)
+                case .failure(let error): failure = failure ?? error
+                }
+                addNext()
             }
-            return all
+            return (all, failure)
         }
+        try Task.checkCancellation()
+        if accounts.isEmpty, let failure { throw failure }
 
         return accounts.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -149,6 +167,16 @@ struct AzureManagementClient: Sendable {
     }
 
     private func get(_ url: URL) async throws -> Data {
+        let started = Date()
+        do {
+            return try await retryPolicy.run { try await getOnce(url) }
+        } catch AzureManagementError.unauthorized {
+            await tokenSource.invalidate(issuedBefore: started)
+            return try await retryPolicy.run { try await getOnce(url) }
+        }
+    }
+
+    private func getOnce(_ url: URL) async throws -> Data {
         let token = try await tokenSource.token(asOf: Date())
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -168,7 +196,9 @@ struct AzureManagementClient: Sendable {
             throw AzureManagementError.managementForbidden
         default:
             let message = String(data: data, encoding: .utf8) ?? ""
-            throw AzureManagementError.httpError(status: http.statusCode, message: message)
+            let error = AzureManagementError.httpError(status: http.statusCode, message: message)
+            guard RetryPolicy.isTransient(status: http.statusCode) else { throw error }
+            throw TransientFailure(underlying: error, retryAfter: RetryPolicy.retryAfter(from: http))
         }
     }
 

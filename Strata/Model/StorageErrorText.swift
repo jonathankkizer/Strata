@@ -75,6 +75,26 @@ enum StorageErrorText {
             )
         case StorageProviderError.notImplemented:
             return Message(summary: "\(kind.displayName) can\u{2019}t do that yet.", suggestion: nil)
+        case let error as S3Error:
+            return message(for: error)
+        case let error as AzureBlobError:
+            switch error {
+            case .httpError(let status, let code, _): return serviceMessage(status: status, code: code, kind: kind)
+            case .notHTTPResponse, .malformedResponse: return unreadable(kind)
+            }
+        case let error as AzureManagementError:
+            switch error {
+            case .managementForbidden:
+                return Message(
+                    summary: "This sign-in can\u{2019}t list storage accounts.",
+                    suggestion: "Listing them needs the Reader role on the subscription."
+                )
+            case .unauthorized: return message(for: StorageProviderError.unauthorized, kind: .azureBlob)
+            case .httpError(let status, _): return serviceMessage(status: status, code: nil, kind: .azureBlob)
+            case .notHTTPResponse, .malformedResponse: return unreadable(.azureBlob)
+            }
+        case is DownloadSessionError:
+            return unreadable(kind)
         case let error as LocalizedError:
             return Message(
                 summary: error.errorDescription ?? error.localizedDescription,
@@ -82,6 +102,68 @@ enum StorageErrorText {
             )
         default:
             return Message(summary: error.localizedDescription, suggestion: nil)
+        }
+    }
+
+    private static func message(for error: S3Error) -> Message {
+        switch error {
+        case .noSuchBucket(let bucket):
+            return Message(summary: "There\u{2019}s no bucket called \u{201C}\(bucket)\u{201D}.", suggestion: "It may have been deleted or renamed.")
+        case .wrongRegion(let bucket, let region):
+            return Message(
+                summary: "\u{201C}\(bucket)\u{201D} is in a different region\(region.map { " (\($0))" } ?? "").",
+                suggestion: "Set the profile\u{2019}s region in ~/.aws/config to the bucket\u{2019}s, then connect again."
+            )
+        case .httpError(let status, let code, _):
+            return serviceMessage(status: status, code: code, kind: .s3)
+        case .notHTTPResponse, .malformedResponse:
+            return unreadable(.s3)
+        }
+    }
+
+    private static func unreadable(_ kind: ProviderKind) -> Message {
+        Message(
+            summary: "\(kind.displayName) sent a reply Strata couldn\u{2019}t read.",
+            suggestion: "A proxy or sign-in page on this network may be answering instead."
+        )
+    }
+
+    /// The failures someone can do something about, by the service's own code; the rest
+    /// by status, always with the code, since that's what a search or a colleague needs.
+    private static func serviceMessage(status: Int, code: String?, kind: ProviderKind) -> Message {
+        let service = kind.displayName
+        switch code {
+        case "InvalidObjectState":
+            return Message(summary: "This object is archived.", suggestion: "Restore it from Glacier first; that can take minutes to hours.")
+        case "BlobArchived":
+            return Message(summary: "This blob is in the Archive tier.", suggestion: "Change its tier to Hot or Cool first; that can take hours.")
+        case "LeaseIdMissing", "LeaseAlreadyPresent":
+            return Message(summary: "Something else has a lease on this blob.", suggestion: "Wait for it to finish, or break the lease in the Azure portal.")
+        case "BlobImmutableDueToPolicy":
+            return Message(summary: "An immutability policy protects this blob.", suggestion: nil)
+        case "SnapshotsPresent":
+            return Message(summary: "This blob has snapshots.", suggestion: nil)
+        case "DirectoryNotEmpty":
+            return Message(summary: "The folder still has something in it.", suggestion: nil)
+        case "ContainerNotFound":
+            return Message(summary: "The container isn\u{2019}t there any more.", suggestion: nil)
+        case "ContainerBeingDeleted":
+            return Message(summary: "The container is being deleted.", suggestion: nil)
+        case "EntityTooLarge", "RequestBodyTooLarge":
+            return Message(summary: "The file is larger than \(service) accepts.", suggestion: nil)
+        default:
+            break
+        }
+        let detail = " (\(code ?? "HTTP \(status)"))"
+        switch status {
+        case 404:
+            return Message(summary: "It isn\u{2019}t there any more.", suggestion: nil)
+        case 429, 503:
+            return Message(summary: "\(service) is too busy right now\(detail).", suggestion: "Try again in a moment.")
+        case 500...:
+            return Message(summary: "\(service) had a problem\(detail).", suggestion: "Try again in a moment.")
+        default:
+            return Message(summary: "\(service) refused the request\(detail).", suggestion: nil)
         }
     }
 
