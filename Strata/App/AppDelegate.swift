@@ -2,7 +2,7 @@ import AppKit
 import UserNotifications
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
 
     private var browserWindowControllers: [BrowserWindowController] = []
     private var preferencesWindowController: PreferencesWindowController?
@@ -124,6 +124,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Window ▸ Transfers: shows the window, or closes it if it's already in front.
     @objc func showTransfers(_ sender: Any?) {
         TransfersWindowController.shared.toggle(sender)
+    }
+
+    /// The window in front with all its tabs, each asked in turn as Close would.
+    @objc func closeWholeWindow(_ sender: Any?) {
+        guard let window = NSApp.keyWindow else { return }
+        (window.tabbedWindows ?? [window]).forEach { $0.performClose(sender) }
+    }
+
+    @objc func closeAllWindows(_ sender: Any?) {
+        for window in NSApp.windows where (window.isVisible || window.isMiniaturized) && window.styleMask.contains(.closable) {
+            window.performClose(sender)
+        }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(closeWholeWindow(_:)):
+            return NSApp.keyWindow?.styleMask.contains(.closable) ?? false
+        case #selector(closeAllWindows(_:)):
+            return NSApp.windows.contains { ($0.isVisible || $0.isMiniaturized) && $0.styleMask.contains(.closable) }
+        case #selector(showTransfers(_:)):
+            menuItem.state = TransfersWindowController.shared.window?.isVisible == true ? .on : .off
+            return true
+        default:
+            return true
+        }
     }
 
     // MARK: - Notifications

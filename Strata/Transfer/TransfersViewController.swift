@@ -27,6 +27,7 @@ final class TransfersViewController: NSViewController {
     private let scrollView = NSScrollView()
     private let emptyLabel = NSTextField(labelWithString: "No transfers")
     private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
+    private let cancelAllButton = NSButton(title: "Cancel All", target: nil, action: nil)
     private let rowHeight: CGFloat = 66
     private let contentWidth: CGFloat = 380
 
@@ -44,7 +45,15 @@ final class TransfersViewController: NSViewController {
         clearButton.controlSize = .small
         clearButton.target = self
         clearButton.action = #selector(clearFinished)
+        clearButton.toolTip = "Remove finished transfers from the list"
         clearButton.translatesAutoresizingMaskIntoConstraints = false
+
+        cancelAllButton.bezelStyle = .accessoryBarAction
+        cancelAllButton.controlSize = .small
+        cancelAllButton.target = self
+        cancelAllButton.action = #selector(cancelAll)
+        cancelAllButton.toolTip = "Stop every transfer that hasn\u{2019}t finished"
+        cancelAllButton.translatesAutoresizingMaskIntoConstraints = false
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -75,6 +84,7 @@ final class TransfersViewController: NSViewController {
 
         view.addSubview(title)
         view.addSubview(clearButton)
+        view.addSubview(cancelAllButton)
         view.addSubview(separator)
         view.addSubview(scrollView)
         view.addSubview(emptyLabel)
@@ -85,6 +95,9 @@ final class TransfersViewController: NSViewController {
 
             clearButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
             clearButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+
+            cancelAllButton.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -6),
+            cancelAllButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
 
             separator.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -123,6 +136,7 @@ final class TransfersViewController: NSViewController {
         let count = transfers.count
         emptyLabel.isHidden = count > 0
         clearButton.isEnabled = transfers.contains { !$0.isActive }
+        cancelAllButton.isEnabled = TransferQueue.shared.hasActive
 
         if mode == .popover {
             let listHeight = min(CGFloat(max(count, 1)) * rowHeight, 400)
@@ -138,6 +152,10 @@ final class TransfersViewController: NSViewController {
                 view.update(with: transfers[row])
             }
         }
+    }
+
+    @objc private func cancelAll() {
+        TransferQueue.shared.cancelAll()
     }
 
     @objc private func clearFinished() {

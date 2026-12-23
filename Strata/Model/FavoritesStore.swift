@@ -84,6 +84,61 @@ final class FavoritesStore {
         commit()
     }
 
+    // MARK: - Undo
+
+    /// A change to the list, as something that can be taken back.
+    enum Edit {
+        case add(Favorite, at: Int?)
+        case remove(UUID)
+        case rename(UUID, to: String?)
+        case move(UUID, to: Int)
+
+        var actionName: String {
+            switch self {
+            case .add: return "Add to Sidebar"
+            case .remove: return "Remove from Sidebar"
+            case .rename: return "Rename"
+            case .move: return "Reorder"
+            }
+        }
+    }
+
+    /// Makes a change and registers its opposite with `undo`. The opposite is that one
+    /// change, not the whole list as it was, so undoing in one window can't take back
+    /// what was done since in another. False when there was nothing to change.
+    @discardableResult
+    func perform(_ edit: Edit, undo: UndoManager?, actionName: String? = nil) -> Bool {
+        let opposite: Edit
+        switch edit {
+        case .add(let favorite, let index):
+            guard add(favorite, at: index) else { return false }
+            opposite = .remove(favorite.id)
+        case .remove(let id):
+            guard let index = favorites.firstIndex(where: { $0.id == id }) else { return false }
+            opposite = .add(favorites[index], at: index)
+            remove(id: id)
+        case .rename(let id, let name):
+            guard let before = favorite(withID: id) else { return false }
+            rename(id: id, to: name)
+            guard favorite(withID: id) != before else { return false }
+            opposite = .rename(id, to: before.customName)
+        case .move(let id, let destination):
+            guard let from = favorites.firstIndex(where: { $0.id == id }) else { return false }
+            move(id: id, to: destination)
+            guard let to = favorites.firstIndex(where: { $0.id == id }), to != from else { return false }
+            // `move` counts gaps in the list before the move, so going back down the list
+            // means aiming one further on.
+            opposite = .move(id, to: from > to ? from + 1 : from)
+        }
+        // Undoing registers the redo, which should keep the name of what was first done.
+        let actionName = actionName ?? edit.actionName
+        undo?.registerUndo(withTarget: self) { store in
+            store.perform(opposite, undo: undo, actionName: actionName)
+        }
+        undo?.setActionName(actionName)
+        return true
+    }
+
     // MARK: - Persistence
 
     private func commit() {

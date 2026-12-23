@@ -67,6 +67,7 @@ final class TransferItem {
     let downloadResume = DownloadResumeState()
 
     var bytesTransferred: Int64 = 0
+    var rate = TransferRate()
     var state: TransferState = .queued
     var task: Task<Void, Never>?
 

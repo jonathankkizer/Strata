@@ -90,8 +90,36 @@ final class TransferQueue {
         joinBatch(item)
         transfers.insert(item, at: 0)   // newest on top
         postChange()
-        NotificationCenter.default.post(name: .transferQueueDidEnqueue, object: self)
+        if isBatching { batchEnqueued = true } else { postEnqueue() }
         startEligible()
+    }
+
+    /// Makes several changes and tells everyone once. Each announcement has the list
+    /// redrawn and every window look through the queue, so adding a folder of thousands
+    /// one at a time held up the whole app.
+    func batchUpdates(_ changes: () -> Void) {
+        guard !isBatching else { return changes() }
+        isBatching = true
+        changes()
+        isBatching = false
+        postChange()
+        if batchEnqueued {
+            batchEnqueued = false
+            postEnqueue()
+        }
+        startEligible()
+    }
+
+    private var isBatching = false
+    private var batchEnqueued = false
+
+    private func postEnqueue() {
+        NotificationCenter.default.post(name: .transferQueueDidEnqueue, object: self)
+    }
+
+    /// Stops everything still to do. Each one can be retried, as if stopped by hand.
+    func cancelAll() {
+        batchUpdates { transfers.filter(\.isActive).forEach(cancel) }
     }
 
     func cancel(_ item: TransferItem) {
@@ -144,7 +172,7 @@ final class TransferQueue {
     /// S3 multipart uploads open, billing for their parts.
     func shutDown(timeout: Duration) async {
         let running = transfers.filter(\.isActive)
-        running.forEach(cancel)
+        cancelAll()
         abandon(transfers.filter { !$0.isActive })
         let waits = pendingAbandons + running.compactMap(\.task)
         pendingAbandons = []
@@ -188,6 +216,7 @@ final class TransferQueue {
     private var runningCount: Int { transfers.filter { $0.state == .running }.count }
 
     private func startEligible() {
+        guard !isBatching else { return }
         while runningCount < maxConcurrent, let next = transfers.last(where: { $0.state == .queued }) {
             start(next)
         }
@@ -195,6 +224,7 @@ final class TransferQueue {
 
     private func start(_ item: TransferItem) {
         item.state = .running
+        item.rate.reset()
         // Not reset to zero: a retry that resumes part-way starts its bar where the
         // last attempt got to, and the first progress callback sets it exactly.
         postChange()
@@ -262,12 +292,14 @@ final class TransferQueue {
     private func updateProgress(id: UUID, sent: Int64, total: Int64) {
         guard let item = transfers.first(where: { $0.id == id }), item.state == .running else { return }
         item.bytesTransferred = min(max(sent, 0), total)
+        item.rate.record(item.bytesTransferred)
         postProgress()
     }
 
     // MARK: - Notifications
 
     private func postChange() {
+        guard !isBatching else { return }
         NotificationCenter.default.post(name: .transferQueueDidChange, object: self)
     }
 

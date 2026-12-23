@@ -283,6 +283,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return provider != nil && content.location != nil
         case #selector(refreshListing(_:)):
             return provider != nil
+        case #selector(navigateHistory(_:)):
+            if let group = item as? NSToolbarItemGroup, group.subitems.count == 2 {
+                group.subitems[0].isEnabled = history.canGoBack
+                group.subitems[1].isEnabled = history.canGoForward
+            }
+            return true
         default:
             return true
         }
@@ -318,6 +324,14 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return true
         case #selector(uploadFiles(_:)):
             return provider != nil && content.location != nil
+        case #selector(copySelectionName(_:)), #selector(copySelectionPath(_:)):
+            return !content.selection.isEmpty
+        case #selector(copySelectionURL(_:)):
+            // Folders have no address of their own.
+            return !content.downloadableSelection.isEmpty
+        case #selector(togglePathBar(_:)):
+            (item as? NSMenuItem)?.title = content.showsPathBar ? "Hide Path Bar" : "Show Path Bar"
+            return true
         case #selector(downloadSelection(_:)), #selector(downloadSelectionTo(_:)):
             return provider != nil && !content.downloadableSelection.isEmpty
         case #selector(deleteSelection(_:)):
@@ -461,16 +475,18 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         // Hand each file to the transfer queue; progress and errors surface there
         // rather than blocking the browser.
-        for item in planned {
-            TransferQueue.shared.enqueueUpload(
-                fileURL: item.url,
-                key: item.key,
-                container: container,
-                destination: destination,
-                contentType: item.contentType,
-                plan: item.plan,
-                provider: provider
-            )
+        TransferQueue.shared.batchUpdates {
+            for item in planned {
+                TransferQueue.shared.enqueueUpload(
+                    fileURL: item.url,
+                    key: item.key,
+                    container: container,
+                    destination: destination,
+                    contentType: item.contentType,
+                    plan: item.plan,
+                    provider: provider
+                )
+            }
         }
     }
 
@@ -698,7 +714,24 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         window.subtitle = account.map { "\($0.name) — \(path)" } ?? path
     }
 
+    // MARK: - Copying names and addresses
+
+    @objc func copySelectionName(_ sender: Any?) { content.copyNames() }
+    @objc func copySelectionPath(_ sender: Any?) { content.copyPaths() }
+    @objc func copySelectionURL(_ sender: Any?) { content.copyURLs() }
+
+    @objc func togglePathBar(_ sender: Any?) {
+        content.showsPathBar.toggle()
+        StrataDefaults.hidesPathBar = !content.showsPathBar
+    }
+
     // MARK: - Go
+
+    /// The toolbar's Back and Forward pair.
+    @objc func navigateHistory(_ sender: Any?) {
+        guard let group = sender as? NSToolbarItemGroup else { return }
+        if group.selectedIndex == 0 { goBack(sender) } else { goForward(sender) }
+    }
 
     /// ⌘[ — Safari/Finder Back.
     @objc func goBack(_ sender: Any?) {
@@ -757,7 +790,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             NSSound.beep()
             return
         }
-        if !FavoritesStore.shared.add(Favorite(account: account, location: location)) {
+        if !FavoritesStore.shared.perform(
+            .add(Favorite(account: account, location: location), at: nil), undo: view.window?.undoManager
+        ) {
             NSSound.beep()   // already saved
         }
     }

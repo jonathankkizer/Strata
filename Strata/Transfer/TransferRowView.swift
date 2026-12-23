@@ -141,6 +141,7 @@ final class TransferRowView: NSView {
             progressBar.isHidden = false
             progressBar.doubleValue = item.fractionCompleted
             statusField.stringValue = "\(byteFormatter.string(fromByteCount: item.bytesTransferred)) of \(byteFormatter.string(fromByteCount: item.byteCount))"
+                + (item.rate.summary(remaining: item.byteCount - item.bytesTransferred).map { " \u{2014} \($0)" } ?? "")
             statusField.textColor = .secondaryLabelColor
             configureAction(symbol: "stop.circle", tint: .secondaryLabelColor, enabled: true, tooltip: "Cancel")
         case .completed:

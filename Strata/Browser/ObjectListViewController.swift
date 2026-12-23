@@ -776,14 +776,14 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
     // MARK: - Context menu actions
 
-    @objc private func copyName(_ sender: Any?) {
+    @objc func copyName(_ sender: Any?) {
         let names = selectedObjects().map { displayName(for: $0) }.joined(separator: "\n")
         guard !names.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(names, forType: .string)
     }
 
-    @objc private func copyPath(_ sender: Any?) {
+    @objc func copyPath(_ sender: Any?) {
         // Full path (container/key), matching the path bar and columns view.
         let paths = selectedObjects().map(fullPath(for:)).joined(separator: "\n")
         guard !paths.isEmpty else { return }
@@ -791,7 +791,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         NSPasteboard.general.setString(paths, forType: .string)
     }
 
-    @objc private func copyURL(_ sender: Any?) {
+    @objc func copyURL(_ sender: Any?) {
         let urls = selectedObjectURLs().map(\.absoluteString)
         guard !urls.isEmpty else { return }
         let pasteboard = NSPasteboard.general

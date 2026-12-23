@@ -93,6 +93,15 @@ enum MainMenu {
             delete.keyEquivalentModifierMask = [.command]
             menu.addItem(.separator())
             menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+            // Finder's: hold Option and Close becomes Close All.
+            let closeAll = menu.addItem(withTitle: "Close All", action: #selector(AppDelegate.closeAllWindows(_:)), keyEquivalent: "w")
+            closeAll.keyEquivalentModifierMask = [.command, .option]
+            closeAll.isAlternate = true
+            closeAll.target = target
+            // Close is one tab; this is the window with all of them.
+            let closeWindow = menu.addItem(withTitle: "Close Window", action: #selector(AppDelegate.closeWholeWindow(_:)), keyEquivalent: "w")
+            closeWindow.keyEquivalentModifierMask = [.command, .shift]
+            closeWindow.target = target
         }
     }
 
@@ -106,6 +115,12 @@ enum MainMenu {
             menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
             menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
             menu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Copy Name", action: #selector(BrowserSplitViewController.copySelectionName(_:)), keyEquivalent: "")
+            // Finder's "Copy as Pathname" shortcut.
+            let copyPath = menu.addItem(withTitle: "Copy Path", action: #selector(BrowserSplitViewController.copySelectionPath(_:)), keyEquivalent: "c")
+            copyPath.keyEquivalentModifierMask = [.command, .option]
+            menu.addItem(withTitle: "Copy URL", action: #selector(BrowserSplitViewController.copySelectionURL(_:)), keyEquivalent: "")
             menu.addItem(.separator())
             // The standard Find submenu, with its standard item. It narrows the folder
             // on screen to names containing the text.
@@ -134,9 +149,13 @@ enum MainMenu {
             // Finder convention: ⌃⌘S toggles the sidebar.
             let toggleSidebar = menu.addItem(withTitle: "Hide Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
             toggleSidebar.keyEquivalentModifierMask = [.command, .control]
+            // Finder's shortcut.
+            let pathBar = menu.addItem(withTitle: "Hide Path Bar", action: #selector(BrowserSplitViewController.togglePathBar(_:)), keyEquivalent: "p")
+            pathBar.keyEquivalentModifierMask = [.command, .option]
             let toggleToolbar = menu.addItem(withTitle: "Hide Toolbar", action: #selector(NSWindow.toggleToolbarShown(_:)), keyEquivalent: "t")
             toggleToolbar.keyEquivalentModifierMask = [.command, .option]
             menu.addItem(withTitle: "Customize Toolbar…", action: #selector(NSWindow.runToolbarCustomizationPalette(_:)), keyEquivalent: "")
+            menu.addItem(.separator())
             menu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
                 .keyEquivalentModifierMask = [.command, .control]
         }

@@ -154,6 +154,10 @@ final class BrowserContentViewController: NSViewController {
         updatePathBar(for: nil)
     }
 
+    func copyNames() { mode == .list ? list.copyName(nil) : columns.copyNames() }
+    func copyPaths() { mode == .list ? list.copyPath(nil) : columns.copyPaths() }
+    func copyURLs() { mode == .list ? list.copyURL(nil) : columns.copyURLs() }
+
     func cancelLoading() {
         list.cancelLoading()
         columns.reset()
@@ -238,8 +242,6 @@ final class BrowserContentViewController: NSViewController {
             contentContainer.topAnchor.constraint(equalTo: view.topAnchor),
             contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            contentContainer.bottomAnchor.constraint(equalTo: pathBarSeparator.topAnchor),
-
             pathBarSeparator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pathBarSeparator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pathBarSeparator.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
@@ -249,6 +251,9 @@ final class BrowserContentViewController: NSViewController {
             pathBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -3),
             pathBar.heightAnchor.constraint(equalToConstant: 20),
         ])
+        aboveBar = contentContainer.bottomAnchor.constraint(equalTo: pathBarSeparator.topAnchor)
+        toBottom = contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        showsPathBar = !StrataDefaults.hidesPathBar
 
         // Both surfaces report location changes to the one shared path bar, and on to
         // the coordinator so the window title follows.
@@ -288,6 +293,19 @@ final class BrowserContentViewController: NSViewController {
     }
 
     // MARK: - Path bar
+
+    private var aboveBar: NSLayoutConstraint?
+    private var toBottom: NSLayoutConstraint?
+
+    var showsPathBar = true {
+        didSet {
+            pathBar.isHidden = !showsPathBar
+            pathBarSeparator.isHidden = !showsPathBar
+            // One off before the other on, so they never disagree.
+            (showsPathBar ? toBottom : aboveBar)?.isActive = false
+            (showsPathBar ? aboveBar : toBottom)?.isActive = true
+        }
+    }
 
     /// Fans one surface's location change out to the shared chrome: the path bar
     /// here, and the window title via the coordinator.
