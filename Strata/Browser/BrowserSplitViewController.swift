@@ -98,7 +98,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         // Persist the sidebar and inspector widths across launches. Shared by every
         // browser window, which is what Finder does too.
-        splitView.autosaveName = "StrataBrowserSplit"
+        if StrataDefaults.autosavesLayout { splitView.autosaveName = "StrataBrowserSplit" }
 
         sidebar.onSelectContainer = { [weak self] container in
             guard let self else { return }

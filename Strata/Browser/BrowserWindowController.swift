@@ -88,7 +88,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         // Every window adopts the remembered size; only the primary keeps writing
         // it back. Additional windows then cascade down-right like Finder's.
         if !window.setFrameUsingName(Self.frameAutosaveName) { window.center() }
-        if isPrimary { window.setFrameAutosaveName(Self.frameAutosaveName) }
+        if isPrimary, StrataDefaults.autosavesLayout { window.setFrameAutosaveName(Self.frameAutosaveName) }
         Self.nextCascadePoint = window.cascadeTopLeft(from: Self.nextCascadePoint ?? .zero)
 
         // The toolbar's tracking separator is bound to a split view divider, but the
@@ -166,7 +166,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
-        toolbar.autosavesConfiguration = true
+        toolbar.autosavesConfiguration = StrataDefaults.autosavesLayout
         window.toolbar = toolbar
         // A toolbar saved before there were Back and Forward buttons gets them once.
         if !StrataDefaults.hasAddedHistoryButtons {

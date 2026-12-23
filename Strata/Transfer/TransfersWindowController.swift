@@ -27,7 +27,7 @@ final class TransfersWindowController: NSWindowController, NSWindowDelegate {
         if !window.setFrameUsingName("StrataTransfersWindow") {
             window.center()
         }
-        window.setFrameAutosaveName("StrataTransfersWindow")
+        if StrataDefaults.autosavesLayout { window.setFrameAutosaveName("StrataTransfersWindow") }
     }
 
     func toggle(_ sender: Any?) {

@@ -40,42 +40,38 @@ struct TransferRateTests {
 @MainActor
 struct MacPolishTests {
 
-    private func store() -> (FavoritesStore, UndoManager) {
+    @Test("Every change to the favorites can be undone and redone")
+    func undoFavorites() throws {
         let undo = UndoManager()
         undo.groupsByEvent = false
-        return (FavoritesStore(defaults: UserDefaults(suiteName: "com.kizersolutions.strata.unit-tests.undo")!), undo)
-    }
-
-    @Test("Every change to the favorites can be undone and redone")
-    func undoFavorites() {
-        let (store, undo) = store()
-        store.favorites.forEach { store.remove(id: $0.id) }
-        let places = ["a/", "b/", "c/"].map { Favorite(account: .azure("acct"), container: "c", prefix: $0) }
-        places.forEach { store.add($0) }
-        let before = store.favorites
-        let edits: [(FavoritesStore.Edit, String)] = [
-            (.remove(places[1].id), "Remove from Sidebar"),
-            (.rename(places[0].id, to: "Named"), "Rename"),
-            (.move(places[0].id, to: 3), "Reorder"),
-            (.move(places[2].id, to: 0), "Reorder"),
-            (.move(places[1].id, to: 0), "Reorder"),
-            (.add(Favorite(account: .azure("acct"), container: "c", prefix: "d/"), at: 1), "Add to Sidebar"),
-        ]
-        for (edit, name) in edits {
-            undo.beginUndoGrouping()
-            #expect(store.perform(edit, undo: undo))
-            undo.endUndoGrouping()
-            let after = store.favorites
-            #expect(after != before)
-            #expect(undo.undoActionName == name)
-            undo.undo()
-            #expect(store.favorites == before)
-            #expect(undo.redoActionName == name)
-            undo.redo()
-            #expect(store.favorites == after)
-            undo.undo()
+        try withScratchDefaults { defaults in
+            let store = FavoritesStore(defaults: defaults)
+            let places = ["a/", "b/", "c/"].map { Favorite(account: .azure("acct"), container: "c", prefix: $0) }
+            places.forEach { store.add($0) }
+            let before = store.favorites
+            let edits: [(FavoritesStore.Edit, String)] = [
+                (.remove(places[1].id), "Remove from Sidebar"),
+                (.rename(places[0].id, to: "Named"), "Rename"),
+                (.move(places[0].id, to: 3), "Reorder"),
+                (.move(places[2].id, to: 0), "Reorder"),
+                (.move(places[1].id, to: 0), "Reorder"),
+                (.add(Favorite(account: .azure("acct"), container: "c", prefix: "d/"), at: 1), "Add to Sidebar"),
+            ]
+            for (edit, name) in edits {
+                undo.beginUndoGrouping()
+                #expect(store.perform(edit, undo: undo))
+                undo.endUndoGrouping()
+                let after = store.favorites
+                #expect(after != before)
+                #expect(undo.undoActionName == name)
+                undo.undo()
+                #expect(store.favorites == before)
+                #expect(undo.redoActionName == name)
+                undo.redo()
+                #expect(store.favorites == after)
+                undo.undo()
+            }
         }
-        store.favorites.forEach { store.remove(id: $0.id) }
     }
 
     @Test("Cancel All stops the running and the waiting, and says so once")
