@@ -390,6 +390,18 @@ final class BrowserContentViewController: NSViewController {
         }
     }
     private let barBackground = NSBox()
+    /// Drawn into a square, which is the shape the path control stretches icons to.
+    private let accountPathIcon: NSImage = {
+        let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { square in
+            guard let cloud = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil) else { return false }
+            let scale = square.width / max(cloud.size.width, cloud.size.height)
+            let size = NSSize(width: cloud.size.width * scale, height: cloud.size.height * scale)
+            cloud.draw(in: NSRect(x: (square.width - size.width) / 2, y: (square.height - size.height) / 2, width: size.width, height: size.height))
+            return true
+        }
+        icon.isTemplate = true
+        return icon
+    }()
 
     /// Puts the keyboard here, without selecting anything.
     func focus() {
@@ -449,7 +461,7 @@ final class BrowserContentViewController: NSViewController {
         if standing != .alone, let provider {
             let account = NSPathControlItem()
             account.title = provider.account.name
-            account.image = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil)
+            account.image = accountPathIcon
             items.append(account)
         }
         let root = NSPathControlItem()

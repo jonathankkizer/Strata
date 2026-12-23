@@ -84,6 +84,8 @@ final class PanesViewController: NSViewController, NSSplitViewDelegate {
         guard needsEqualWidths, split.bounds.width > 0 else { return }
         needsEqualWidths = false
         split.setPosition(((split.bounds.width - split.dividerThickness) / 2).rounded(), ofDividerAt: 0)
+        split.layoutSubtreeIfNeeded()
+        children.forEach { ($0 as? BrowserContentViewController)?.list.fitColumns() }
     }
 
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
