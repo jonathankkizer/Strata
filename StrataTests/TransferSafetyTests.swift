@@ -255,7 +255,7 @@ struct SortSelectionTests {
     }
 }
 
-/// A provider whose downloads ignore cancellation until released.
+/// A provider whose transfers ignore cancellation until released.
 final class StubbornProvider: StorageProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var released = false
@@ -274,6 +274,10 @@ final class StubbornProvider: StorageProvider, @unchecked Sendable {
     }
 
     func download(fromKey key: String, in container: StorageContainer, to destinationURL: URL, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {
+        await waitForRelease()
+    }
+
+    private func waitForRelease() async {
         await withCheckedContinuation { continuation in
             let now = lock.withLock { () -> Bool in
                 if !released { waiting.append(continuation) }
@@ -287,7 +291,7 @@ final class StubbornProvider: StorageProvider, @unchecked Sendable {
     func listContainers() async throws -> [StorageContainer] { [] }
     func fetchMetadata(for object: StorageObject, in container: StorageContainer) async throws -> ObjectMetadata { throw CancellationError() }
     func objectURL(forKey key: String, in container: StorageContainer) -> URL? { nil }
-    func upload(from fileURL: URL, toKey key: String, in container: StorageContainer, contentType: String?, plan: UploadPlan, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {}
+    func upload(from fileURL: URL, toKey key: String, in container: StorageContainer, contentType: String?, plan: UploadPlan, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws { await waitForRelease() }
     func delete(key: String, in container: StorageContainer) async throws {}
     func listAllKeys(under prefix: String, in container: StorageContainer) async throws -> [StorageObject] { [] }
     func deletionRecovery(in container: StorageContainer) async -> DeletionRecovery { .unknown }

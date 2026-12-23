@@ -353,6 +353,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             loaded = []
             items = []
             tableView.reloadData()
+            reportSelection()
             return
         }
         let token = loadToken
@@ -360,11 +361,13 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let prefix = location.prefix
 
         if location == shownLocation, !loaded.isEmpty {
-            let snapshot = ViewSnapshot(of: self)
             loadTask = Task { @MainActor in
                 do {
                     let objects = try await provider.listObjects(in: container, prefix: prefix)
                     guard token == self.loadToken else { return }
+                    // Taken now, not when the refresh began: the rows stay usable
+                    // meanwhile, and a selection made since is the one to keep.
+                    let snapshot = ViewSnapshot(of: self)
                     self.loaded = objects.sorted(by: self.currentSort.areInOrder)
                     self.refreshVisibleItems()
                     self.tableView.reloadData()
@@ -383,6 +386,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         loaded = []
         items = []
         tableView.reloadData()
+        reportSelection()
         spinner.startAnimation(nil)
         loadTask = Task { @MainActor in
             do {
@@ -414,6 +418,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     }
 
     private func finishLoading() {
+        defer { reportSelection() }
         spinner.stopAnimation(nil)
         showFilteredOrEmptyState()
         if let key = pendingSelectKey, let index = items.firstIndex(where: { $0.key == key }) {
@@ -475,7 +480,11 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         }
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
+    func tableViewSelectionDidChange(_ notification: Notification) { reportSelection() }
+
+    /// Called after a reload too: the table drops its selection then without posting a
+    /// change, which left the inspector describing an object from the folder before.
+    private func reportSelection() {
         let selection = selectedObjects()
         // Keyed by ETag too, so a refresh that brings in a newer version of the same
         // blob still updates the inspector.

@@ -87,6 +87,7 @@ final class TransferQueue {
     }
 
     private func enqueue(_ item: TransferItem) {
+        joinBatch(item)
         transfers.insert(item, at: 0)   // newest on top
         postChange()
         NotificationCenter.default.post(name: .transferQueueDidEnqueue, object: self)
@@ -108,6 +109,7 @@ final class TransferQueue {
 
     func retry(_ item: TransferItem) {
         guard item.isRetryable else { return }
+        joinBatch(item)
         item.state = .queued
         postChange()
         startEligible()
@@ -162,11 +164,22 @@ final class TransferQueue {
     var hasActive: Bool { transfers.contains { $0.isActive } }
     var activeCount: Int { transfers.filter { $0.isActive }.count }
 
+    /// Everything transferred since the queue was last idle. Progress is measured over
+    /// this rather than over what's still going: a finished file dropping out of the sum
+    /// took its bytes with it, and the ring jumped backwards.
+    private var batch = Set<UUID>()
+
+    private func joinBatch(_ item: TransferItem) {
+        if !hasActive { batch = [] }
+        batch.insert(item.id)
+    }
+
+    /// Failed and cancelled transfers don't count: they aren't going to get any further.
     var aggregateFraction: Double {
-        let inflight = transfers.filter { $0.state == .running || $0.state == .queued }
-        let total = inflight.reduce(Int64(0)) { $0 + $1.byteCount }
+        let counted = transfers.filter { batch.contains($0.id) && ($0.isActive || $0.state == .completed) }
+        let total = counted.reduce(Int64(0)) { $0 + $1.byteCount }
         guard total > 0 else { return 0 }
-        let sent = inflight.reduce(Int64(0)) { $0 + $1.bytesTransferred }
+        let sent = counted.reduce(Int64(0)) { $0 + ($1.state == .completed ? $1.byteCount : $1.bytesTransferred) }
         return Double(sent) / Double(total)
     }
 

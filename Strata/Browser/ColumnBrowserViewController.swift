@@ -513,34 +513,33 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
 
     // MARK: - Copy Name / Copy Path (right-click, Finder parity)
 
-    private func clickedItem() -> StorageObject? {
-        let row = tableView.clickedRow
-        guard row >= 0, row < items.count else { return nil }
-        return items[row]
-    }
+    // These act on the whole selection, as the list's do and as the rest of this menu
+    // does: `menuNeedsUpdate` has already made the clicked row part of it.
 
     @objc private func copyName(_ sender: Any?) {
-        guard let item = clickedItem() else { return }
-        copyToPasteboard(displayName(for: item))
+        copyToPasteboard(selectedObjects.map(displayName(for:)).joined(separator: "\n"))
     }
 
     @objc private func copyPath(_ sender: Any?) {
-        guard let item = clickedItem() else { return }
-        var key = item.key
-        if key.hasSuffix("/") { key.removeLast() }
-        copyToPasteboard("\(location.container)/\(key)")
+        copyToPasteboard(selectedObjects.map { object in
+            var key = object.key
+            if key.hasSuffix("/") { key.removeLast() }
+            return "\(location.container)/\(key)"
+        }.joined(separator: "\n"))
     }
 
     @objc private func copyURL(_ sender: Any?) {
-        guard let item = clickedItem(), !item.isPrefix, let url = objectURL?(item) else { return }
+        let urls = selectedObjects.filter { !$0.isPrefix }.compactMap { objectURL?($0)?.absoluteString }
+        guard !urls.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareTypes([.string, .URL], owner: nil)
-        pasteboard.setString(url.absoluteString, forType: .string)
-        pasteboard.setString(url.absoluteString, forType: .URL)
+        pasteboard.setString(urls.joined(separator: "\n"), forType: .string)
+        if urls.count == 1 { pasteboard.setString(urls[0], forType: .URL) }
     }
 
     private func copyToPasteboard(_ string: String) {
+        guard !string.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
     }

@@ -51,7 +51,9 @@ final class QuickLookController: NSObject {
         openingPanel: Bool
     ) {
         guard PreviewCache.isPreviewable(object) else {
-            if openingPanel { presentTooLarge(object) }
+            // With the panel already up, showing nothing is right; what was there belongs
+            // to the row before.
+            if openingPanel { presentTooLarge(object) } else { clear() }
             return
         }
 
@@ -87,6 +89,7 @@ final class QuickLookController: NSObject {
                 // A failed preview is not worth an alert: the row is still selected,
                 // and the inspector already reports what went wrong with the object.
                 NSSound.beep()
+                if !openingPanel { self.clear() }
                 return
             }
             guard let self, token == self.fetchToken, !Task.isCancelled else { return }
