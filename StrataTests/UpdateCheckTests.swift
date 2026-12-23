@@ -208,18 +208,15 @@ struct UpdateTestHostGuardTests {
 @Suite("Update preferences")
 struct UpdatePreferencesTests {
 
-    /// Its own suite domain per test, since Swift Testing runs in parallel and
+    /// Its own preferences per test, since Swift Testing runs in parallel and
     /// `.standard` is the real user's preferences.
-    private func withPreferences(_ body: (UpdatePreferences) -> Void) {
-        let name = "com.kizersolutions.strata.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        body(UpdatePreferences(defaults: defaults))
-        defaults.removePersistentDomain(forName: name)
+    private func withPreferences(_ body: (UpdatePreferences) -> Void) throws {
+        try withScratchDefaults { body(UpdatePreferences(defaults: $0)) }
     }
 
     @Test("Automatic checking is off until asked for")
-    func autoCheckDefaultsOff() {
-        withPreferences { prefs in
+    func autoCheckDefaultsOff() throws {
+        try withPreferences { prefs in
             #expect(prefs.autoCheckEnabled == false)
             #expect(prefs.consentPromptShown == false)
             #expect(prefs.lastCheckDate == nil)
@@ -228,8 +225,8 @@ struct UpdatePreferencesTests {
     }
 
     @Test("Values round-trip, and a skip can be cleared")
-    func roundTrips() {
-        withPreferences { prefs in
+    func roundTrips() throws {
+        try withPreferences { prefs in
             prefs.autoCheckEnabled = true
             #expect(prefs.autoCheckEnabled)
 

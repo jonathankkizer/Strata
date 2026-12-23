@@ -203,7 +203,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
         // Persist column widths, order, and visibility across launches.
         tableView.autosaveName = "StrataObjectList"
-        tableView.autosaveTableColumns = true
+        tableView.autosaveTableColumns = StrataDefaults.autosavesLayout
 
         tableView.setAccessibilityLabel(String(localized: "Objects"))
 
