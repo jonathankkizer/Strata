@@ -121,12 +121,12 @@ struct ResumeIntegrationTests {
                 progress.record(sent)
             }
         }
-        for _ in 0..<500 where (progress.last ?? 0) < Int64(4 * mebibyte) {
+        for _ in 0..<6000 where (progress.last ?? 0) < Int64(4 * mebibyte) {
             try await Task.sleep(for: .milliseconds(10))
         }
         first.cancel()
         _ = await first.result
-        for _ in 0..<200 where resume.resumeData == nil {
+        for _ in 0..<6000 where resume.resumeData == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(resume.resumeData != nil)

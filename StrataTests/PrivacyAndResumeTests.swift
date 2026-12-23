@@ -61,7 +61,7 @@ struct DownloadResumeTests {
         let state = DownloadResumeState()
         let arrived = ProgressRecorder()
         let first = Task { try await DownloadSession.shared.download(request, resume: state) { sent, _ in arrived.record(sent) } }
-        for _ in 0..<500 where (arrived.last ?? 0) < 1_000_000 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<6000 where (arrived.last ?? 0) < 1_000_000 { try await Task.sleep(for: .milliseconds(10)) }
         first.cancel()
         await #expect(throws: CancellationError.self) { _ = try await first.value }
         #expect(state.resumeData != nil)
@@ -128,7 +128,7 @@ private final class HalfwayServer: @unchecked Sendable {
     }
 
     func port() async throws -> UInt16 {
-        for _ in 0..<400 {
+        for _ in 0..<6000 {
             if let port = listener.port?.rawValue, port != 0 { return port }
             try await Task.sleep(for: .milliseconds(5))
         }

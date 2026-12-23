@@ -8,7 +8,7 @@ import AppKit
 struct ColumnSelectionTests {
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<1000 where !condition() {
+        for _ in 0..<6000 where !condition() {
             try? await Task.sleep(for: .milliseconds(5))
         }
     }

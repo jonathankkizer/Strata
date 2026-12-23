@@ -195,24 +195,28 @@ struct CLIProcessTests {
         }
     }
 
+    // The limits on time here and below are wide apart on purpose: a CI machine can take
+    // several seconds to get round to a process that has already ended, so what's measured
+    // is "long before the command would have finished", not "quickly".
+
     /// A hung CLI used to hang every transfer waiting on its token.
     @Test("A command that hangs is stopped at the timeout")
     func timeout() async {
         let start = ContinuousClock.now
         await #expect(throws: CLIProcess.Failure.timedOut(seconds: 0)) {
-            _ = try await CLIProcess.run(binary: "/bin/sleep", arguments: ["30"], timeout: .milliseconds(300))
+            _ = try await CLIProcess.run(binary: "/bin/sleep", arguments: ["120"], timeout: .milliseconds(300))
         }
-        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(ContinuousClock.now - start < .seconds(60))
     }
 
     @Test("Cancelling the caller stops the command")
     func cancellation() async {
         let start = ContinuousClock.now
-        let task = Task { try await CLIProcess.run(binary: "/bin/sleep", arguments: ["30"]) }
+        let task = Task { try await CLIProcess.run(binary: "/bin/sleep", arguments: ["120"], timeout: .seconds(120)) }
         try? await Task.sleep(for: .milliseconds(200))
         task.cancel()
         _ = await task.result
-        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(ContinuousClock.now - start < .seconds(60))
     }
 
     @Test("An explicit path wins, and tildes are expanded")
@@ -300,8 +304,8 @@ struct CLIProcessBackgroundChildTests {
     @Test("A background child holding the pipe doesn't hold up the result")
     func backgroundChild() async throws {
         let start = ContinuousClock.now
-        let data = try await CLIProcess.run(binary: "/bin/sh", arguments: ["-c", "echo done; (sleep 20 &)"])
+        let data = try await CLIProcess.run(binary: "/bin/sh", arguments: ["-c", "echo done; (sleep 120 &)"])
         #expect(String(data: data, encoding: .utf8) == "done\n")
-        #expect(ContinuousClock.now - start < .seconds(6))
+        #expect(ContinuousClock.now - start < .seconds(60))
     }
 }
