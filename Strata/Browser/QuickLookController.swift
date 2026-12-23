@@ -86,6 +86,8 @@ final class QuickLookController: NSObject {
                     withIntermediateDirectories: true
                 )
                 try await provider.download(fromKey: object.key, in: container, to: destination, onProgress: nil)
+                // The panel can hand this file to another app.
+                Quarantine.mark(destination)
             } catch {
                 // Arrowing through a list with the panel open cancels each fetch as the
                 // next starts; that's not a failure worth a sound.

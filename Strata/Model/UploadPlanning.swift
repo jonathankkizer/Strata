@@ -10,13 +10,52 @@ struct PlannedUpload: Sendable {
     var root: String?
 }
 
+/// What a folder upload leaves out, so that it can say so. A backup that quietly misses
+/// files is worse than one that fails.
+struct SkippedFiles: Sendable, Equatable {
+    /// Names starting with a dot, or hidden in the Finder. A hidden folder counts once,
+    /// whatever is in it.
+    var hidden: [String] = []
+    /// Folders that couldn't be opened, and links to something that isn't there.
+    var unreadable: [String] = []
+    /// Links to somewhere outside the folder.
+    var outside: [String] = []
+
+    var count: Int { hidden.count + unreadable.count + outside.count }
+    var isEmpty: Bool { count == 0 }
+
+    var explanation: String {
+        func line(_ names: [String], _ reason: String) -> String? {
+            guard !names.isEmpty else { return nil }
+            let shown = names.sorted().prefix(3).joined(separator: ", ")
+            return "\(reason): \(shown)" + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        }
+        return [
+            line(hidden, "Hidden"),
+            line(unreadable, "Can\u{2019}t be read"),
+            line(outside, "Links to somewhere else"),
+        ].compactMap(\.self).joined(separator: "\n")
+    }
+}
+
 /// Expands dropped or chosen URLs into per-file uploads. Regular files map
 /// directly; directories are walked recursively with hidden files skipped, each
 /// file keyed under the directory's own name. Results are sorted by key so the
 /// queue order is deterministic.
 enum UploadPlanning {
     nonisolated static func expand(urls: [URL], prefix: String, target: UploadTarget) -> [PlannedUpload] {
+        survey(urls: urls, prefix: prefix, target: target).planned
+    }
+
+    /// The Finder's own litter, in nearly every folder anyone has opened. Nobody misses
+    /// it, and mentioning it would mean asking every time.
+    private static let litter: Set<String> = [".DS_Store", ".localized", "Icon\r"]
+
+    nonisolated static func survey(
+        urls: [URL], prefix: String, target: UploadTarget
+    ) -> (planned: [PlannedUpload], skipped: SkippedFiles) {
         var results: [PlannedUpload] = []
+        var skipped = SkippedFiles()
 
         for url in urls {
             // Facts about a symlink come from what it leads to, since that's what's sent;
@@ -33,14 +72,36 @@ enum UploadPlanning {
                 let basePath = actual.path + "/"
                 guard let enumerator = FileManager.default.enumerator(
                     at: actual,
-                    includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
-                    options: [.skipsHiddenFiles]
-                ) else { continue }
+                    includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .isHiddenKey],
+                    errorHandler: { failed, _ in
+                        skipped.unreadable.append(failed.lastPathComponent)
+                        return true
+                    }
+                ) else {
+                    skipped.unreadable.append(url.lastPathComponent)
+                    continue
+                }
 
                 for case let fileURL as URL in enumerator {
-                    // A link to a folder is skipped: inside the tree, its files are already here.
-                    guard let values = try? fileURL.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]),
-                          values.isDirectory != true else { continue }
+                    let name = fileURL.lastPathComponent
+                    if name.hasPrefix(".") || (try? fileURL.resourceValues(forKeys: [.isHiddenKey]))?.isHidden == true {
+                        enumerator.skipDescendants()
+                        if !litter.contains(name) { skipped.hidden.append(name) }
+                        continue
+                    }
+                    let resolved = fileURL.resolvingSymlinksInPath()
+                    guard FileManager.default.fileExists(atPath: resolved.path),
+                          let values = try? resolved.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]) else {
+                        skipped.unreadable.append(name)
+                        continue
+                    }
+                    let isInside = (resolved.path + "/").hasPrefix(basePath)
+                    if values.isDirectory == true {
+                        // A link to a folder is skipped: inside the tree, its files are
+                        // already here.
+                        if !isInside { skipped.outside.append(name) }
+                        continue
+                    }
 
                     // The key comes from where the file sits in the tree, with only its
                     // directory resolved (for /var vs /private/var). Resolving the file
@@ -48,9 +109,10 @@ enum UploadPlanning {
                     // was lost, and the target was uploaded twice under one key.
                     let sitePath = fileURL.deletingLastPathComponent().resolvingSymlinksInPath().path
                         + "/" + fileURL.lastPathComponent
-                    // Files symlinked to outside the dropped tree are skipped.
-                    guard sitePath.hasPrefix(basePath),
-                          fileURL.resolvingSymlinksInPath().path.hasPrefix(basePath) else { continue }
+                    guard sitePath.hasPrefix(basePath), isInside else {
+                        skipped.outside.append(name)
+                        continue
+                    }
                     let relativePath = String(sitePath.dropFirst(basePath.count))
                     let key = prefix + url.lastPathComponent + "/" + relativePath
                     let size = values.fileSize.map(Int64.init) ?? 0
@@ -76,6 +138,6 @@ enum UploadPlanning {
             }
         }
 
-        return results.sorted { $0.key < $1.key }
+        return (results.sorted { $0.key < $1.key }, skipped)
     }
 }

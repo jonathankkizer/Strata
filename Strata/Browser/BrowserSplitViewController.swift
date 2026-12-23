@@ -210,12 +210,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             loader: { kind in
                 switch kind {
                 case .azureBlob:
-                    return try await management.listAllStorageAccounts().map(ConnectableAccount.init(azure:))
+                    return ConnectableAccountList(azure: try await management.listAllStorageAccounts())
                 case .s3:
                     // Profiles come off disk, so this is effectively instant — but it
                     // stays async because the Azure side isn't and the picker shouldn't
                     // care which it's asking.
-                    return AWSConfigFile.profilesOnDisk().map(ConnectableAccount.init(awsProfile:))
+                    return ConnectableAccountList(AWSConfigFile.profilesOnDisk().map(ConnectableAccount.init(awsProfile:)))
                 }
             },
             // Opens on whichever provider this window is already connected to, so
@@ -389,10 +389,11 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         Task { @MainActor in
             let prefix = location.prefix
             let target = UploadTarget.default(for: provider.kind)
-            let planned = await Task.detached(priority: .userInitiated) {
-                UploadPlanning.expand(urls: urls, prefix: prefix, target: target)
+            let (planned, skipped) = await Task.detached(priority: .userInitiated) {
+                UploadPlanning.survey(urls: urls, prefix: prefix, target: target)
             }.value
-            guard !planned.isEmpty else { NSSound.beep(); return }
+            if !skipped.isEmpty, await !self.askAboutSkipped(skipped, uploading: planned.count) { return }
+            guard !planned.isEmpty else { return }
 
             let container = StorageContainer(name: location.container)
             let queued = TransferQueue.shared.claimedUploadKeys(in: container, account: provider.account)
@@ -413,6 +414,20 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                 self.performUploads(resolved, location: location, provider: provider)
             }
         }
+    }
+
+    /// Says what a folder upload would leave behind, before it's left behind. True to go
+    /// ahead without it.
+    private func askAboutSkipped(_ skipped: SkippedFiles, uploading count: Int) async -> Bool {
+        guard let window = view.window else { return count > 0 }
+        let alert = NSAlert()
+        alert.messageText = count == 0
+            ? "There\u{2019}s nothing here to upload."
+            : skipped.count == 1 ? "One item won\u{2019}t be uploaded." : "\(skipped.count) items won\u{2019}t be uploaded."
+        alert.informativeText = skipped.explanation
+        if count > 0 { alert.addButton(withTitle: "Upload the Rest") }
+        alert.addButton(withTitle: count > 0 ? "Cancel" : "OK")
+        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn && count > 0
     }
 
     /// The Finder's question, asked once for the whole batch. Nil means don't upload.

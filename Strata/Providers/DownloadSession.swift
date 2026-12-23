@@ -33,6 +33,10 @@ final class DownloadSession: NSObject, @unchecked Sendable {
     private var continuations: [Int: CheckedContinuation<(URL, HTTPURLResponse), any Error>] = [:]
     /// Where each task's resume data goes if it fails or is stopped.
     private var resumeStates: [Int: DownloadResumeState] = [:]
+    /// Tasks that were stopped and are still working out their resume data. Nothing is
+    /// reported for them until it's in: otherwise Retry could start before it arrived,
+    /// from the beginning, and then have it land in the middle of the new attempt.
+    private var stopping = Set<Int>()
 
     private lazy var session: URLSession = URLSession(
         configuration: .strataPrivate,
@@ -50,7 +54,9 @@ final class DownloadSession: NSObject, @unchecked Sendable {
     /// user pressing Stop — leaves URLSession's resume data there, and the next call
     /// with the same state carries on from the byte it reached instead of starting
     /// over. The resume data is used once: if the resumed request is refused, the
-    /// caller asks again and gets a fresh download.
+    /// caller asks again and gets a fresh download. That goes for "busy, try later" too:
+    /// URLSession has thrown away its partial file by then, and quietly starts from the
+    /// beginning if given the same data again.
     func download(
         _ request: URLRequest,
         resume: DownloadResumeState? = nil,
@@ -76,11 +82,18 @@ final class DownloadSession: NSObject, @unchecked Sendable {
                 // Cancelled before the continuation was in the table: the delegate may
                 // already have reported it to nobody, and this would never return.
                 // `finish` does nothing if it has been called for this task before.
-                if Task.isCancelled { finish(task.taskIdentifier, with: .failure(CancellationError())) }
+                if Task.isCancelled, !isStopping(task.taskIdentifier) {
+                    finish(task.taskIdentifier, with: .failure(CancellationError()))
+                }
             }
         } onCancel: {
             if let resume {
-                task.cancel { data in resume.record(data, from: task.response) }
+                lock.withLock { _ = stopping.insert(task.taskIdentifier) }
+                task.cancel { [self] data in
+                    resume.record(data, from: task.response)
+                    lock.withLock { _ = stopping.remove(task.taskIdentifier) }
+                    finish(task.taskIdentifier, with: .failure(CancellationError()))
+                }
             } else {
                 task.cancel()
             }
@@ -93,6 +106,10 @@ final class DownloadSession: NSObject, @unchecked Sendable {
             throw DownloadResumeRejected()
         }
         return (file, http)
+    }
+
+    private func isStopping(_ taskIdentifier: Int) -> Bool {
+        lock.withLock { stopping.contains(taskIdentifier) }
     }
 
     /// Resumes a task's continuation exactly once. `didFinishDownloadingTo` and
@@ -157,6 +174,8 @@ extension DownloadSession: URLSessionDownloadDelegate {
             lock.unlock()
             state?.record(data, from: task.response)
         }
+        // `cancel(byProducingResumeData:)`'s own callback finishes these.
+        if isStopping(task.taskIdentifier) { return }
         finish(task.taskIdentifier, with: .failure(error))
     }
 }

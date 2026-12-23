@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum S3Error: Error, Sendable {
@@ -8,25 +9,6 @@ enum S3Error: Error, Sendable {
     /// so the caller can retry rather than just fail.
     case wrongRegion(bucket: String, correctRegion: String?)
     case noSuchBucket(String)
-}
-
-/// Reports upload byte progress. `didSendBodyData` is a *task*-delegate method and does
-/// work on a shared session, unlike the download side — see `DownloadSession` for why
-/// downloads need their own session.
-private final class S3UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let baseOffset: Int64
-    private let totalBytes: Int64
-    private let onProgress: @Sendable (Int64, Int64) -> Void
-
-    init(baseOffset: Int64, totalBytes: Int64, onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
-        self.baseOffset = baseOffset
-        self.totalBytes = totalBytes
-        self.onProgress = onProgress
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        onProgress(baseOffset + totalBytesSent, totalBytes)
-    }
 }
 
 /// The S3 data-plane operations Strata needs, over SigV4-signed REST.
@@ -42,6 +24,8 @@ struct S3RESTClient: Sendable {
     let session: URLSession
     let downloader: DownloadSession
     let retryPolicy: RetryPolicy
+    /// How many parts of one upload go out at a time.
+    let partParallelism: Int
 
     private var signer: SigV4Signer { SigV4Signer(region: endpoint.region, service: "s3") }
 
@@ -50,8 +34,10 @@ struct S3RESTClient: Sendable {
         credentialSource: any AWSCredentialSource,
         session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
-        retryPolicy: RetryPolicy = .standard
+        retryPolicy: RetryPolicy = .standard,
+        partParallelism: Int = ChunkedUpload.defaultParallelism
     ) {
+        self.partParallelism = partParallelism
         self.endpoint = endpoint
         self.credentialSource = credentialSource
         self.session = session
@@ -213,13 +199,20 @@ struct S3RESTClient: Sendable {
     /// The region a bucket actually lives in. S3 returns an empty
     /// `LocationConstraint` for us-east-1 and, confusingly, `EU` for eu-west-1.
     func bucketRegion(bucket: String) async throws -> String {
-        guard var components = URLComponents(url: endpoint.bucketURL(bucket), resolvingAgainstBaseURL: false) else {
+        // This one call has to go to the global endpoint, path-style, as the AWS CLI does:
+        // a regional one refuses to say where another region's bucket is.
+        guard endpoint.isGlobalLookupAvailable else { return endpoint.region }
+        let global = S3RESTClient(
+            endpoint: S3Endpoint(region: "us-east-1", addressing: .path), credentialSource: credentialSource,
+            session: session, downloader: downloader, retryPolicy: retryPolicy
+        )
+        guard var components = URLComponents(url: global.endpoint.bucketURL(bucket), resolvingAgainstBaseURL: false) else {
             throw S3Error.malformedResponse
         }
         components.percentEncodedQuery = "location="
         guard let url = components.url else { throw S3Error.malformedResponse }
 
-        let (data, response) = try await perform(method: "GET", url: url, payload: .empty, bucket: bucket)
+        let (data, response) = try await global.perform(method: "GET", url: url, payload: .empty, bucket: bucket)
         if let header = response.value(forHTTPHeaderField: "x-amz-bucket-region"), !header.isEmpty {
             return header
         }
@@ -237,6 +230,91 @@ struct S3RESTClient: Sendable {
             throw S3Error.malformedResponse
         }
         _ = try await perform(method: "DELETE", url: url, payload: .empty, bucket: bucket)
+    }
+
+    /// The most keys S3 takes in one DeleteObjects request is a thousand. Fewer keeps
+    /// the progress bar moving.
+    static let deletionBatchSize = 250
+
+    /// Removes many objects in one request, returning only the ones that failed.
+    ///
+    /// A key with a control character can't be written in XML 1.0 at all, so those (and
+    /// everything, on a service that doesn't have this request) go one at a time.
+    func deleteObjects(bucket: String, keys: [String]) async throws -> [String: any Error] {
+        let listable = keys.filter(Self.isRepresentableInXML)
+        var failures: [String: any Error] = [:]
+        var oneByOne = keys.filter { !Self.isRepresentableInXML($0) }
+
+        if listable.count == 1 {
+            oneByOne += listable
+        } else if !listable.isEmpty {
+            guard var components = URLComponents(url: endpoint.bucketURL(bucket), resolvingAgainstBaseURL: false) else {
+                throw S3Error.malformedResponse
+            }
+            if components.percentEncodedPath.isEmpty { components.percentEncodedPath = "/" }
+            components.percentEncodedQuery = "delete="
+            guard let url = components.url else { throw S3Error.malformedResponse }
+            let body = Data(Self.deletionXML(keys: listable).utf8)
+            do {
+                let data = try await perform(
+                    method: "POST", url: url, payload: .data(body), bucket: bucket, body: .data(body),
+                    extraHeaders: [
+                        "Content-Type": "application/xml",
+                        "Content-MD5": Data(Insecure.MD5.hash(data: body)).base64EncodedString(),
+                    ]
+                ).data
+                for refusal in try S3DeleteResultXMLParser().parse(data) where refusal.code != "NoSuchKey" {
+                    failures[refusal.key] = refusal.code == "AccessDenied"
+                        ? StorageProviderError.dataPlaneForbidden(account: bucket)
+                        : S3Error.httpError(status: 200, code: refusal.code, message: refusal.message)
+                }
+            } catch S3Error.httpError(let status, _, _) where [400, 405, 501].contains(status) {
+                oneByOne += listable
+            }
+        }
+
+        for key in oneByOne {
+            do {
+                try await deleteObject(bucket: bucket, key: key)
+            } catch where error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw error
+            } catch let error as S3Error {
+                if case .wrongRegion = error { throw error }
+                failures[key] = error
+            } catch {
+                failures[key] = error
+            }
+        }
+        return failures
+    }
+
+    static func isRepresentableInXML(_ key: String) -> Bool {
+        key.unicodeScalars.allSatisfy { scalar in
+            switch scalar.value {
+            case 0x9, 0xA, 0xD: return true
+            case 0..<0x20, 0xFFFE, 0xFFFF: return false
+            default: return true
+            }
+        }
+    }
+
+    /// Quiet, so the reply lists only failures. Whitespace is written as references:
+    /// XML turns a bare carriage return into a line feed, which is another key.
+    static func deletionXML(keys: [String]) -> String {
+        let objects = keys.map { key in
+            var escaped = ""
+            for scalar in key.unicodeScalars {
+                switch scalar {
+                case "&": escaped += "&amp;"
+                case "<": escaped += "&lt;"
+                case ">": escaped += "&gt;"
+                case "\r", "\n", "\t": escaped += "&#\(scalar.value);"
+                default: escaped.unicodeScalars.append(scalar)
+                }
+            }
+            return "<Object><Key>\(escaped)</Key></Object>"
+        }.joined()
+        return "<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Quiet>true</Quiet>\(objects)</Delete>"
     }
 
     /// Whether the bucket keeps previous versions, which is what decides if a delete
@@ -274,9 +352,7 @@ struct S3RESTClient: Sendable {
         if !replacesExisting { headers["If-None-Match"] = "*" }
 
         let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
-        let delegate = onProgress.map {
-            S3UploadProgressDelegate(baseOffset: 0, totalBytes: total, onProgress: $0)
-        }
+        let delegate = onProgress.map { report in UploadProgressDelegate { report($0, total) } }
         // Hashing the file up front would mean reading it twice; UNSIGNED-PAYLOAD is
         // S3's sanctioned answer for a streamed body over HTTPS.
         _ = try await perform(
@@ -290,11 +366,6 @@ struct S3RESTClient: Sendable {
         )
     }
 
-    /// Multipart upload, streamed part by part. Emits
-    /// `s3:ObjectCreated:CompleteMultipartUpload`.
-    ///
-    /// An abandoned multipart upload keeps billing for its stored parts, so a failure
-    /// after initiation aborts rather than leaking them.
     /// S3 rejects any part but the last below 5 MiB with `EntityTooSmall`, so a caller
     /// deriving a part size from a configurable threshold can't be trusted to stay
     /// above it. Clamped rather than rejected: a smaller threshold is a legitimate
@@ -316,6 +387,11 @@ struct S3RESTClient: Sendable {
         return max(requested, minimumPartSize, Int(neededRounded))
     }
 
+    /// Multipart upload, a few parts at a time. Emits
+    /// `s3:ObjectCreated:CompleteMultipartUpload`.
+    ///
+    /// An abandoned multipart upload keeps billing for its stored parts, so a failure
+    /// after initiation aborts rather than leaking them.
     ///
     /// With `resume`, a failed upload is left open rather than aborted, and a later
     /// call carries on with the same upload ID, skipping the parts S3 already has.
@@ -375,35 +451,16 @@ struct S3RESTClient: Sendable {
         }
 
         do {
-            let handle = try FileHandle(forReadingFrom: fileURL)
-            defer { try? handle.close() }
-
-            let partCount = Int((total + Int64(partSize) - 1) / Int64(partSize))
-            var parts: [(number: Int, etag: String)] = []
-            for partNumber in 1...max(partCount, 1) where partCount > 0 {
-                let offset = Int64(partNumber - 1) * Int64(partSize)
-                if let etag = state.etag(forPart: partNumber) {
-                    parts.append((partNumber, etag))
-                    onProgress?(min(offset + Int64(partSize), total), total)
-                    continue
-                }
-                try handle.seek(toOffset: UInt64(offset))
-                let chunk = try handle.read(upToCount: partSize) ?? Data()
-                guard Int64(chunk.count) == min(Int64(partSize), total - offset) else {
-                    throw StorageProviderError.sourceChanged
-                }
+            let chunks = ChunkedUpload(fileURL: fileURL, fileSize: total, chunkSize: partSize, parallelism: partParallelism)
+            try await chunks.run(isSent: { state.etag(forPart: $0 + 1) != nil }, onProgress: onProgress) { index, chunk, delegate in
                 let etag = try await uploadPart(
-                    bucket: bucket,
-                    key: key,
-                    uploadID: uploadID,
-                    partNumber: partNumber,
-                    body: chunk,
-                    baseOffset: offset,
-                    totalBytes: total,
-                    onProgress: onProgress
+                    bucket: bucket, key: key, uploadID: uploadID,
+                    partNumber: index + 1, body: chunk, delegate: delegate
                 )
-                state.recordPart(partNumber, etag: etag)
-                parts.append((partNumber, etag))
+                state.recordPart(index + 1, etag: etag)
+            }
+            let parts = (0..<chunks.chunkCount).compactMap { index in
+                state.etag(forPart: index + 1).map { (number: index + 1, etag: $0) }
             }
 
             // S3 rejects a completion with zero parts, so an empty file goes up as a
@@ -417,7 +474,15 @@ struct S3RESTClient: Sendable {
             // Parts read before and after an edit don't belong to any one version of the
             // file, so check before making them an object.
             guard FileFingerprint(fileURL) == source else { throw StorageProviderError.sourceChanged }
-            try await completeMultipartUpload(bucket: bucket, key: key, uploadID: uploadID, parts: parts, replacesExisting: replacesExisting)
+            do {
+                try await completeMultipartUpload(bucket: bucket, key: key, uploadID: uploadID, parts: parts, replacesExisting: replacesExisting)
+            } catch {
+                // The reply to a completion can be lost after S3 has acted on it. Asked
+                // again, S3 has no such upload, or finds the key taken: by this very file.
+                guard Self.couldFollowLostReply(error),
+                      let expected = Self.multipartETag(parts: parts),
+                      let landed = try? await headObject(bucket: bucket, key: key), landed.etag == expected else { throw error }
+            }
             state.reset()
         } catch {
             let stopped = error is CancellationError || (error as? URLError)?.code == .cancelled
@@ -469,9 +534,7 @@ struct S3RESTClient: Sendable {
         uploadID: String,
         partNumber: Int,
         body: Data,
-        baseOffset: Int64,
-        totalBytes: Int64,
-        onProgress: (@Sendable (Int64, Int64) -> Void)?
+        delegate: (any URLSessionTaskDelegate)?
     ) async throws -> String {
         guard let url = multipartURL(
             bucket: bucket,
@@ -479,9 +542,6 @@ struct S3RESTClient: Sendable {
             query: "partNumber=\(partNumber)&uploadId=\(SigV4Signer.encodePathSegment(uploadID))"
         ) else {
             throw S3Error.malformedResponse
-        }
-        let delegate = onProgress.map {
-            S3UploadProgressDelegate(baseOffset: baseOffset, totalBytes: totalBytes, onProgress: $0)
         }
         // The part is already in memory, so it can be hashed properly rather than
         // sent unsigned.
@@ -498,6 +558,27 @@ struct S3RESTClient: Sendable {
             throw S3Error.malformedResponse
         }
         return etag
+    }
+
+    private static func couldFollowLostReply(_ error: any Error) -> Bool {
+        if case S3Error.httpError(404, .some("NoSuchUpload"), _) = error { return true }
+        return (error as? StorageProviderError) == .alreadyExists
+    }
+
+    /// The ETag S3 gives an object assembled from `parts`: the MD5 of their MD5s, then how
+    /// many there were. Nil when a part's ETag isn't an MD5, as with some encryption.
+    static func multipartETag(parts: [(number: Int, etag: String)]) -> String? {
+        var digests = Data()
+        for part in parts.sorted(by: { $0.number < $1.number }) {
+            let hex = Array(part.etag.filter { $0 != "\"" })
+            guard hex.count == 32 else { return nil }
+            for index in stride(from: 0, to: 32, by: 2) {
+                guard let byte = UInt8(String(hex[index...index + 1]), radix: 16) else { return nil }
+                digests.append(byte)
+            }
+        }
+        let digest = Insecure.MD5.hash(data: digests).map { String(format: "%02x", $0) }.joined()
+        return "\"\(digest)-\(parts.count)\""
     }
 
     func completeMultipartUpload(

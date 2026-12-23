@@ -196,7 +196,7 @@ struct InterfaceBugTests {
     func returnConnects() async {
         var connected: ProviderAccount?
         let sheet = ConnectAccountViewController(
-            loader: { _ in [] }, initialKind: .azureBlob, onConnect: { connected = $0 }, onCancel: {}
+            loader: { _ in ConnectableAccountList([]) }, initialKind: .azureBlob, onConnect: { connected = $0 }, onCancel: {}
         )
         let window = NSWindow(contentViewController: sheet)
         sheet.viewDidAppear()

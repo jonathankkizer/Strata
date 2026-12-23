@@ -212,6 +212,49 @@ final class S3ObjectListXMLParser: NSObject, XMLParserDelegate {
     }
 }
 
+// MARK: - DeleteObjects
+
+/// The keys a DeleteObjects request couldn't remove. The ones it did aren't listed,
+/// because Strata asks for a quiet reply.
+final class S3DeleteResultXMLParser: NSObject, XMLParserDelegate {
+
+    struct Refusal: Equatable {
+        var key = ""
+        var code = ""
+        var message: String?
+    }
+
+    private var refusals: [Refusal] = []
+    private var current: Refusal?
+    private var text = ""
+
+    func parse(_ data: Data) throws -> [Refusal] {
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        guard parser.parse() else { throw S3Error.malformedResponse }
+        return refusals
+    }
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String]) {
+        text = ""
+        if elementName == "Error" { current = Refusal() }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        switch elementName {
+        case "Key": current?.key = text
+        case "Code": current?.code = text
+        case "Message": current?.message = text
+        case "Error":
+            if let current { refusals.append(current) }
+            current = nil
+        default: break
+        }
+    }
+}
+
 // MARK: - Errors and small responses
 
 /// S3 error bodies are XML: `<Error><Code>..</Code><Message>..</Message></Error>`.

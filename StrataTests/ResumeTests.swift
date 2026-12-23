@@ -47,7 +47,8 @@ struct ResumeTests {
             endpoint: AzureStorageEndpoint(account: account),
             tokenSource: ResumeToken(),
             session: ResumeStub.session(),
-            retryPolicy: noRetries
+            retryPolicy: noRetries,
+            blockParallelism: 1   // so what fails, and what had been sent by then, is fixed
         )
     }
 
@@ -126,7 +127,8 @@ struct ResumeTests {
             endpoint: S3Endpoint(region: "us-west-2"),
             credentialSource: ResumeCredentials(),
             session: ResumeStub.session(),
-            retryPolicy: noRetries
+            retryPolicy: noRetries,
+            partParallelism: 1
         )
     }
 

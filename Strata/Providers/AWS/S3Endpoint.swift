@@ -61,10 +61,20 @@ struct S3Endpoint: Sendable, Hashable {
     /// The service-level URL, for operations with no bucket (ListBuckets).
     var serviceURL: URL {
         if let customHost { return customHost }
-        // us-east-1 is reachable at the regionless endpoint; every other region needs
-        // its own, or S3 answers 301 with no useful body.
-        let host = region == "us-east-1" ? "s3.amazonaws.com" : "s3.\(region).amazonaws.com"
-        return URL(string: "https://\(host)")!
+        return URL(string: "https://\(awsHost)")!
+    }
+
+    /// us-east-1 is reachable at the regionless endpoint; every other region needs its
+    /// own, or S3 answers 301 with no useful body. China's regions are a separate AWS,
+    /// on a domain of their own.
+    private var awsHost: String {
+        if region == "us-east-1" { return "s3.amazonaws.com" }
+        return "s3.\(region).amazonaws.com" + (region.hasPrefix("cn-") ? ".cn" : "")
+    }
+
+    /// Whether one endpoint knows where every bucket is. Only in AWS's main partition.
+    var isGlobalLookupAvailable: Bool {
+        customHost == nil && !region.hasPrefix("cn-") && !region.hasPrefix("us-gov-")
     }
 
     /// The base URL for a bucket, in whichever addressing style applies.
@@ -82,8 +92,7 @@ struct S3Endpoint: Sendable, Hashable {
             components.host = "\(bucket).\(host)"
             return components.url ?? customHost.appendingPathComponent(bucket)
         }
-        let host = region == "us-east-1" ? "s3.amazonaws.com" : "s3.\(region).amazonaws.com"
-        return URL(string: "https://\(bucket).\(host)")!
+        return URL(string: "https://\(bucket).\(awsHost)")!
     }
 
     /// The URL for an object. The key is encoded with SigV4's stricter rules and

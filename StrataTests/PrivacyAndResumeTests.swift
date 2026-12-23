@@ -53,6 +53,20 @@ struct DownloadResumeTests {
         #expect(throws: DownloadResumeRejected.self) { _ = try result.get() }
     }
 
+    @Test("Stopping waits for the resume data, so a quick Retry can use it")
+    func stopThenRetry() async throws {
+        let server = try HalfwayServer(laterTag: "\"A\"", laterByte: 65, stalls: true)
+        defer { server.stop() }
+        let request = URLRequest(url: URL(string: "http://127.0.0.1:\(try await server.port())/object")!)
+        let state = DownloadResumeState()
+        let arrived = ProgressRecorder()
+        let first = Task { try await DownloadSession.shared.download(request, resume: state) { sent, _ in arrived.record(sent) } }
+        for _ in 0..<500 where (arrived.last ?? 0) < 1_000_000 { try await Task.sleep(for: .milliseconds(10)) }
+        first.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await first.value }
+        #expect(state.resumeData != nil)
+    }
+
     @Test("The same object carries on where it stopped")
     func unchanged() async throws {
         let data = try await run(laterTag: "\"A\"", laterByte: 65).get()
@@ -92,14 +106,18 @@ struct RegionTests {
     }
 }
 
+/// Sends half of version A and drops the connection, then the requested range of `later`.
+/// With `stalls`, the first connection stays open instead of dropping.
 private final class HalfwayServer: @unchecked Sendable {
     static let size = 4_000_000
     private let listener: NWListener
     private let queue = DispatchQueue(label: "halfway-server")
     private let laterTag: String
     private let laterByte: UInt8
+    private let stalls: Bool
 
-    init(laterTag: String, laterByte: UInt8) throws {
+    init(laterTag: String, laterByte: UInt8, stalls: Bool = false) throws {
+        self.stalls = stalls
         self.laterTag = laterTag
         self.laterByte = laterByte
         let parameters = NWParameters.tcp
@@ -133,7 +151,8 @@ private final class HalfwayServer: @unchecked Sendable {
                 reply = Data("HTTP/1.1 200 OK\r\nETag: \"A\"\r\nAccept-Ranges: bytes\r\nContent-Length: \(Self.size)\r\nConnection: close\r\n\r\n".utf8)
                 reply.append(Data(repeating: 65, count: Self.size / 2))
             }
-            connection.send(content: reply, completion: .contentProcessed { [queue] _ in
+            connection.send(content: reply, completion: .contentProcessed { [queue, stalls] _ in
+                if stalls, offset == nil { return }
                 queue.asyncAfter(deadline: .now() + 0.5) { connection.cancel() }
             })
         }

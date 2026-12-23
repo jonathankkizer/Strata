@@ -54,10 +54,6 @@ Working today (Azure Blob Storage only):
 These are the functional gaps; several Finder shortcuts are blocked on them.
 - **Rename** (Return) — implemented as copy + delete (blob storage has no native
   rename). The delete half now exists.
-- **Batch delete on S3.** Deletes go one key at a time on both clouds, which buys
-  honest progress and per-key failures at the cost of a round trip each. S3's
-  `DeleteObjects` would collapse a thousand keys into one request; Azure has no
-  equivalent worth the complexity, so this would make the two paths diverge.
 - **Metadata editing** — edit `x-ms-meta-*` and content type.
 - **Find / filter** (⌘F) — filter the current listing.
 - **Recursive folder download** — dragging a prefix out to the Finder is
@@ -118,13 +114,6 @@ Still to do:
 - ~~**Delete through the provider protocol.**~~ **Done** — `StorageProvider` has
   `delete`, `listAllKeys` and `deletionRecovery`, implemented on both clouds. Rename
   is still open.
-- **`GetBucketLocation` uses a regional endpoint.** `S3RESTClient.bucketRegion` signs
-  for the configured region, and live S3 now answers a cross-region call with an error
-  carrying no `x-amz-bucket-region`, so it resolves to `wrongRegion(correctRegion: nil)`
-  — the live test `Resolves a bucket's real region` fails on this. No user impact:
-  nothing in the app calls it, because `S3Provider` learns regions from the failures of
-  real operations instead. The fix is to address the global `s3.amazonaws.com` endpoint,
-  which is what the AWS CLI does for this one call.
 - **S3-specific inspector detail** — storage class transitions, restore state for
   Glacier objects.
 - ~~**Live verification.**~~ **Done** — `StrataTests/S3IntegrationTests.swift` runs

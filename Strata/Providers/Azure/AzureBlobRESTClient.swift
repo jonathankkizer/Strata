@@ -55,24 +55,6 @@ enum AzureBlobError: Error, Sendable {
     case malformedResponse
 }
 
-/// Per-task delegate that forwards URLSession's send-progress callbacks, offset by
-/// the bytes already committed in prior blocks of a staged upload.
-private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let baseOffset: Int64
-    private let totalBytes: Int64
-    private let onProgress: @Sendable (Int64, Int64) -> Void
-
-    init(baseOffset: Int64, totalBytes: Int64, onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
-        self.baseOffset = baseOffset
-        self.totalBytes = totalBytes
-        self.onProgress = onProgress
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        onProgress(baseOffset + totalBytesSent, totalBytes)
-    }
-}
-
 /// A thin, hand-rolled Blob REST client over URLSession. Hand-rolling (rather than
 /// an SDK) is deliberate: the app controls exactly which REST operation each call
 /// uses, which is what makes deterministic Event Grid prediction possible. Covers
@@ -90,6 +72,8 @@ struct AzureBlobRESTClient: Sendable {
     /// `session` — see `DownloadSession`.
     let downloader: DownloadSession
     let retryPolicy: RetryPolicy
+    /// How many blocks of one upload go out at a time.
+    let blockParallelism: Int
 
     init(
         endpoint: AzureStorageEndpoint,
@@ -97,8 +81,10 @@ struct AzureBlobRESTClient: Sendable {
         apiVersion: String = "2021-12-02",
         session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
-        retryPolicy: RetryPolicy = .standard
+        retryPolicy: RetryPolicy = .standard,
+        blockParallelism: Int = ChunkedUpload.defaultParallelism
     ) {
+        self.blockParallelism = blockParallelism
         self.endpoint = endpoint
         self.tokenSource = tokenSource
         self.apiVersion = apiVersion
@@ -155,7 +141,7 @@ struct AzureBlobRESTClient: Sendable {
             if let marker { query.append((name: "marker", value: marker)) }
 
             let data = try await get(endpoint.url(container: container, query: query))
-            let parsed = try BlobListXMLParser().parse(data)
+            let parsed = try BlobListXMLParser(hidingMarkerFor: delimiter == nil ? nil : prefix).parse(data)
             // Handed over or collected, not both: a second copy of a huge folder is
             // memory nobody reads.
             if let onPage { await onPage(parsed.objects) } else { results.append(contentsOf: parsed.objects) }
@@ -251,13 +237,13 @@ struct AzureBlobRESTClient: Sendable {
         if let contentType { headers["Content-Type"] = contentType }
         if !replacesExisting { headers["If-None-Match"] = "*" }
         let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
-        let delegate = onProgress.map { UploadProgressDelegate(baseOffset: 0, totalBytes: total, onProgress: $0) }
+        let delegate = onProgress.map { report in UploadProgressDelegate { report($0, total) } }
         _ = try await perform(method: "PUT", url: url, body: .file(fileURL), extraHeaders: headers, delegate: delegate)
     }
 
     /// Staged upload from a file: Put Block × N, then Put Block List. Emits
-    /// `PutBlockList` on commit (even for a single block). Memory stays bounded
-    /// at one block (8 MiB default).
+    /// `PutBlockList` on commit (even for a single block). Memory stays bounded at the
+    /// few blocks being sent.
     ///
     /// With `resume`, blocks sent by an earlier, failed attempt are skipped: Azure
     /// keeps uncommitted blocks for a week, and each one's ID is recorded as it lands.
@@ -309,37 +295,21 @@ struct AzureBlobRESTClient: Sendable {
     ) async throws {
         let source = FileFingerprint(fileURL)
         let total = source.map { Int64($0.size) } ?? 0
-        let blockCount = Int((total + Int64(size) - 1) / Int64(size))
-
-        let handle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? handle.close() }
-
-        var blockIDs: [String] = []
-        for index in 0..<blockCount {
-            let offset = Int64(index) * Int64(size)
-            let blockID = state.blockID(index)
-            blockIDs.append(blockID)
-            if state.hasBlock(index) {
-                onProgress?(min(offset + Int64(size), total), total)
-                continue
+        let chunks = ChunkedUpload(fileURL: fileURL, fileSize: total, chunkSize: size, parallelism: blockParallelism)
+        let blockIDs = (0..<chunks.chunkCount).map(state.blockID)
+        do {
+            try await chunks.run(isSent: state.hasBlock, onProgress: onProgress) { index, chunk, delegate in
+                // base64 can contain + / =, which the strict encoding escapes.
+                let blockURL = endpoint.url(container: container, key: key, query: [
+                    (name: "comp", value: "block"),
+                    (name: "blockid", value: blockIDs[index]),
+                ])
+                _ = try await perform(method: "PUT", url: blockURL, body: .data(chunk), extraHeaders: [:], delegate: delegate)
+                state.recordBlock(index)
             }
-            try handle.seek(toOffset: UInt64(offset))
-            let chunk = try handle.read(upToCount: size) ?? Data()
-            guard Int64(chunk.count) == min(Int64(size), total - offset) else {
-                state.reset()
-                throw StorageProviderError.sourceChanged
-            }
-
-            // base64 can contain + / =, which the strict encoding escapes.
-            let blockURL = endpoint.url(container: container, key: key, query: [
-                (name: "comp", value: "block"),
-                (name: "blockid", value: blockID),
-            ])
-            // Progress accumulates across blocks: this block's bytes offset by the
-            // bytes already committed.
-            let delegate = onProgress.map { UploadProgressDelegate(baseOffset: offset, totalBytes: total, onProgress: $0) }
-            _ = try await perform(method: "PUT", url: blockURL, body: .data(chunk), extraHeaders: [:], delegate: delegate)
-            state.recordBlock(index)
+        } catch StorageProviderError.sourceChanged {
+            state.reset()
+            throw StorageProviderError.sourceChanged
         }
         // Blocks read before and after an edit don't belong to any one version of the
         // file, so check before making them a blob.
@@ -669,6 +639,17 @@ final class ContainerListXMLParser: NSObject, XMLParserDelegate {
 }
 
 final class BlobListXMLParser: NSObject, XMLParserDelegate {
+
+    /// The folder being browsed. Some tools mark a folder with an empty blob of the same
+    /// name, slash and all, which has nothing left to show once the folder's own path is
+    /// taken off: it listed as a blank row. Nil for a full listing, where a folder delete
+    /// needs to see it.
+    private let hiddenMarker: String?
+
+    init(hidingMarkerFor folder: String? = nil) {
+        hiddenMarker = folder.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     private var objects: [StorageObject] = []
     private var nextMarker: String?
     private var text = ""
@@ -676,6 +657,7 @@ final class BlobListXMLParser: NSObject, XMLParserDelegate {
     private enum Scope { case none, blob, blobPrefix }
     private var scope: Scope = .none
     private var name: String?
+    private var nameIsEncoded = false
     private var contentLength: Int64 = 0
     private var lastModified: Date?
     private var contentType: String?
@@ -718,6 +700,9 @@ final class BlobListXMLParser: NSObject, XMLParserDelegate {
         case "BlobPrefix":
             scope = .blobPrefix
             resetFields()
+        case "Name":
+            // Set when the name has characters XML can't carry.
+            nameIsEncoded = attributeDict["Encoded"]?.lowercased() == "true"
         default:
             break
         }
@@ -730,7 +715,7 @@ final class BlobListXMLParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
         switch elementName {
         case "Name":
-            name = text
+            name = nameIsEncoded ? text.removingPercentEncoding ?? text : text
         case "Content-Length":
             contentLength = Int64(text) ?? 0
         case "Last-Modified":
@@ -742,7 +727,7 @@ final class BlobListXMLParser: NSObject, XMLParserDelegate {
         case "Etag":
             etag = text.isEmpty ? nil : text
         case "Blob":
-            if let name {
+            if let name, name != hiddenMarker || contentLength > 0 {
                 objects.append(StorageObject(
                     key: name,
                     size: contentLength,

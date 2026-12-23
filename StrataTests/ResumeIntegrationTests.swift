@@ -40,7 +40,8 @@ struct ResumeIntegrationTests {
 
         let credentials = AWSCLICredentialProvider()
         let flaky = S3RESTClient(endpoint: S3Endpoint(region: "us-east-1"), credentialSource: credentials,
-                                 session: FlakyProxy.session(tag: tag), retryPolicy: RetryPolicy(maxAttempts: 1))
+                                 session: FlakyProxy.session(tag: tag), retryPolicy: RetryPolicy(maxAttempts: 1),
+                                 partParallelism: 1)
         let direct = S3RESTClient(endpoint: S3Endpoint(region: "us-east-1"), credentialSource: credentials)
         let state = UploadResumeState()
         defer { Task { try? await direct.deleteObject(bucket: bucket, key: key) } }
@@ -82,7 +83,7 @@ struct ResumeIntegrationTests {
         let token = AzureCLITokenProvider()
         let endpoint = AzureStorageEndpoint(account: environment.account)
         let flaky = AzureBlobRESTClient(endpoint: endpoint, tokenSource: token, session: FlakyProxy.session(tag: tag),
-                                        retryPolicy: RetryPolicy(maxAttempts: 1))
+                                        retryPolicy: RetryPolicy(maxAttempts: 1), blockParallelism: 1)
         let direct = AzureBlobRESTClient(endpoint: endpoint, tokenSource: token)
         defer { Task { try? await direct.deleteBlob(container: environment.container, key: key) } }
 

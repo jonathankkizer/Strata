@@ -109,7 +109,15 @@ struct BackendLimitTests {
 
     @Test("A throttled subscription is asked again")
     func managementRetries() async throws {
-        #expect(try await management("throttled.example").listAllStorageAccounts().map(\.name) == ["acct"])
+        #expect(try await management("throttled.example").listAllStorageAccounts().accounts.map(\.name) == ["acct"])
+    }
+
+    @Test("A subscription that can't be read is named, not dropped")
+    func partialListing() async throws {
+        let listing = try await management("partial.example").listAllStorageAccounts()
+        #expect(listing.accounts.map(\.name) == ["acct"])
+        #expect(listing.unreadable.map(\.displayName) == ["Locked"])
+        #expect(ConnectableAccountList(azure: listing).note == "Accounts in \u{201C}Locked\u{201D} couldn\u{2019}t be read.")
     }
 
     @Test("When no subscription can be read, that's an error and not an empty list")
@@ -145,7 +153,11 @@ private final class ManagementStub: URLProtocol {
         let url = request.url!
         var status = 200
         var body = #"{"value":[{"subscriptionId":"s","displayName":"S"}]}"#
+        if url.host == "partial.example" {
+            body = #"{"value":[{"subscriptionId":"s","displayName":"S"},{"subscriptionId":"locked","displayName":"Locked"}]}"#
+        }
         if url.path.hasSuffix("/storageAccounts") {
+            if url.path.contains("/locked/") { status = 403 }
             body = #"{"value":[{"id":"/subscriptions/s/resourceGroups/g/x","name":"acct"}]}"#
             if url.host == "broken.example" { status = 500 }
             if url.host == "throttled.example" {

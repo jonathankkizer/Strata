@@ -102,16 +102,17 @@ actor AzureCLITokenProvider: AzureTokenSource {
         if let cached, cached.expiresOn.timeIntervalSince(now) > configuration.refreshMargin {
             return cached
         }
-        if let refreshing {
-            return try await refreshing.value
+        // The refresh keeps its own books, so it counts even if whoever started it stops
+        // waiting.
+        let refresh = refreshing ?? Task {
+            defer { refreshing = nil }
+            let fresh = try await mint()
+            cached = fresh
+            cachedAt = Date()
+            return fresh
         }
-        let task = Task { try await mint() }
-        refreshing = task
-        defer { refreshing = nil }
-        let fresh = try await task.value
-        cached = fresh
-        cachedAt = Date()
-        return fresh
+        refreshing = refresh
+        return try await refresh.valueUnlessCancelled
     }
 
     /// Drops the cached token (e.g. after a 401), forcing a fresh mint next call.

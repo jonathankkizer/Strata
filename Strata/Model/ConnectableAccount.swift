@@ -24,6 +24,29 @@ struct ConnectableAccount: Sendable, Hashable, Identifiable {
     }
 }
 
+/// The rows for the picker, and a word about anything that kept it from being all of
+/// them.
+struct ConnectableAccountList: Sendable {
+    var accounts: [ConnectableAccount]
+    var note: String?
+    var noteDetail: String?
+
+    init(_ accounts: [ConnectableAccount], note: String? = nil, noteDetail: String? = nil) {
+        self.accounts = accounts
+        self.note = note
+        self.noteDetail = noteDetail
+    }
+
+    init(azure listing: StorageAccountListing) {
+        accounts = listing.accounts.map(ConnectableAccount.init(azure:))
+        guard let first = listing.unreadable.first else { return }
+        note = listing.unreadable.count == 1
+            ? "Accounts in \u{201C}\(first.displayName)\u{201D} couldn\u{2019}t be read."
+            : "Accounts in \(listing.unreadable.count) subscriptions couldn\u{2019}t be read."
+        noteDetail = listing.unreadable.map(\.displayName).joined(separator: "\n")
+    }
+}
+
 extension ConnectableAccount {
     init(azure account: StorageAccountRef) {
         self.init(
