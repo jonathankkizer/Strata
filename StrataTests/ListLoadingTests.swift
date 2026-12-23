@@ -19,7 +19,7 @@ struct ListLoadingTests {
 
     /// Waits for the main actor to finish handling whatever the provider just released.
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<1000 where !condition() {
+        for _ in 0..<6000 where !condition() {
             try? await Task.sleep(for: .milliseconds(5))
         }
     }
@@ -53,6 +53,7 @@ struct ListLoadingTests {
 
         list.reload()
         // Mid-refresh: nothing has changed on screen.
+        await settle { provider.started == 2 }
         try? await Task.sleep(for: .milliseconds(50))
         #expect(list.displayedObjects.map(\.key) == ["a", "b"])
         #expect(list.selectedObjects().map(\.key) == ["b"])
@@ -130,24 +131,30 @@ final class GatedProvider: StorageProvider, @unchecked Sendable {
         _ = lock.withLock { pageContinuation?.yield(page) }
     }
 
+    /// Lets go of the listing straight away, so that a page released next waits for the
+    /// listing after it instead of going to this one while it winds up.
     func finish() async {
         await waitForListing()
-        _ = lock.withLock { pageContinuation?.yield(nil) }
+        lock.withLock {
+            pageContinuation?.yield(nil)
+            pageContinuation = nil
+        }
     }
 
     private func waitForListing() async {
-        for _ in 0..<200 where lock.withLock({ pageContinuation == nil }) {
+        for _ in 0..<6000 where lock.withLock({ pageContinuation == nil }) {
             try? await Task.sleep(for: .milliseconds(5))
         }
     }
 
     func listObjects(in container: StorageContainer, prefix: String, onPage: @escaping @Sendable ([StorageObject]) async -> Void) async throws {
         let (stream, continuation) = AsyncStream<[StorageObject]?>.makeStream()
-        lock.withLock {
+        let number = lock.withLock {
             pageContinuation = continuation
             startedCount += 1
+            return startedCount
         }
-        defer { lock.withLock { pageContinuation = nil } }
+        defer { lock.withLock { if startedCount == number { pageContinuation = nil } } }
         for await page in stream {
             guard let page else { return }
             await onPage(page)

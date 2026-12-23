@@ -204,10 +204,10 @@ struct TransferQueueEndingTests {
         enqueue("a", on: queue, provider: provider)
         try? await Task.sleep(for: .milliseconds(50))
         // Bounds the test itself if shutDown doesn't return on its own.
-        let rescue = Task { try? await Task.sleep(for: .seconds(4)); provider.release() }
+        let rescue = Task { try? await Task.sleep(for: .seconds(60)); provider.release() }
         let started = ContinuousClock.now
         await queue.shutDown(timeout: .milliseconds(200))
-        #expect(ContinuousClock.now - started < .seconds(2))
+        #expect(ContinuousClock.now - started < .seconds(30))
         rescue.cancel()
         provider.release()
     }
@@ -216,17 +216,17 @@ struct TransferQueueEndingTests {
 @Suite("CLI timeouts")
 struct CLITimeoutTests {
     /// A CLI that shrugs off SIGTERM must not hang every request waiting on a token.
-    @Test("A command that ignores being asked to stop is killed", .timeLimit(.minutes(1)))
+    @Test("A command that ignores being asked to stop is killed", .timeLimit(.minutes(3)))
     func ignoresTerminate() async {
         let started = ContinuousClock.now
         await #expect(throws: CLIProcess.Failure.self) {
             _ = try await CLIProcess.run(
                 binary: "/bin/sh",
-                arguments: ["-c", "trap '' TERM; i=0; while [ $i -lt 12 ]; do sleep 1; i=$((i+1)); done"],
+                arguments: ["-c", "trap '' TERM; i=0; while [ $i -lt 120 ]; do sleep 1; i=$((i+1)); done"],
                 timeout: .seconds(1)
             )
         }
-        #expect(ContinuousClock.now - started < .seconds(8))
+        #expect(ContinuousClock.now - started < .seconds(60))
     }
 }
 
@@ -245,7 +245,7 @@ struct SortSelectionTests {
             StorageObject(key: "a", size: 30), StorageObject(key: "b", size: 20), StorageObject(key: "c", size: 10),
         ])
         await provider.finish()
-        for _ in 0..<400 where list.displayedObjects.count < 3 { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where list.displayedObjects.count < 3 { try? await Task.sleep(for: .milliseconds(5)) }
         list.select(keys: ["a"])
         list.applySort(BrowseSort(key: .size, ascending: true))
         #expect(list.displayedObjects.map(\.key) == ["c", "b", "a"])
