@@ -53,7 +53,7 @@ final class UpdateCoordinator {
     /// into the host app, and it sets these variables in the environment, so either
     /// signal alone is enough — both are checked because the Swift Testing bundle
     /// still runs under the XCTest harness.
-    static var isRunningTests: Bool {
+    nonisolated static var isRunningTests: Bool {
         let environment = ProcessInfo.processInfo.environment
         return environment["XCTestConfigurationFilePath"] != nil
             || environment["XCTestBundlePath"] != nil

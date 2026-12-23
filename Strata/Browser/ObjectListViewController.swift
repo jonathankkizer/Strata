@@ -361,20 +361,23 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let prefix = location.prefix
 
         if location == shownLocation, !loaded.isEmpty {
-            loadTask = Task { @MainActor in
+            loadTask = Task { @MainActor [weak self] in
                 do {
-                    let objects = try await provider.listObjects(in: container, prefix: prefix)
-                    guard token == self.loadToken else { return }
+                    var objects = try await provider.listObjects(in: container, prefix: prefix)
+                    guard let sort = self?.currentSort else { return }
+                    objects = await sort.sorting(objects)
+                    guard let self, token == self.loadToken else { return }
                     // Taken now, not when the refresh began: the rows stay usable
                     // meanwhile, and a selection made since is the one to keep.
                     let snapshot = ViewSnapshot(of: self)
-                    self.loaded = objects.sorted(by: self.currentSort.areInOrder)
+                    // Sorted off the main thread; again here only if the sort changed since.
+                    self.loaded = self.currentSort == sort ? objects : objects.sorted(by: self.currentSort.areInOrder)
                     self.refreshVisibleItems()
                     self.tableView.reloadData()
                     snapshot.restore(in: self)
                     self.finishLoading()
                 } catch {
-                    guard token == self.loadToken else { return }
+                    guard let self, token == self.loadToken else { return }
                     self.present(error)
                 }
             }
@@ -388,22 +391,35 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         tableView.reloadData()
         reportSelection()
         spinner.startAnimation(nil)
-        loadTask = Task { @MainActor in
+        loadTask = Task { @MainActor [weak self] in
             do {
-                try await provider.listObjects(in: container, prefix: prefix) { page in
-                    await MainActor.run {
-                        guard token == self.loadToken else { return }
+                try await provider.listObjects(in: container, prefix: prefix) { [weak self] page in
+                    await MainActor.run { [weak self] in
+                        guard let self, token == self.loadToken else { return }
                         self.appendPage(page)
                     }
                 }
-                guard token == self.loadToken else { return }
+                guard let self, token == self.loadToken else { return }
                 self.finishLoading()
             } catch {
-                guard token == self.loadToken else { return }   // superseded, or cancelled by that
+                guard let self, token == self.loadToken else { return }   // superseded, or cancelled by that
                 self.spinner.stopAnimation(nil)
                 self.present(error)
             }
         }
+    }
+
+    func cancelLoading() {
+        loadTask?.cancel()
+        loadToken += 1
+    }
+
+    /// Moves the keyboard to the rows, with something selected; false when there are none.
+    func focusRows() -> Bool {
+        guard !items.isEmpty else { return false }
+        if tableView.selectedRow < 0 { tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+        tableView.scrollRowToVisible(tableView.selectedRow)
+        return view.window?.makeFirstResponder(tableView) ?? false
     }
 
     /// Merges a page into the rows already shown, keeping whatever is selected.
@@ -509,13 +525,14 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
     /// Routes informational text from external callers (e.g. BrowserSplitViewController)
     /// through the empty-state view with a neutral symbol.
-    func showMessage(_ text: String) {
+    func showMessage(_ text: String, canTryAgain: Bool = false) {
+        spinner.stopAnimation(nil)
         showEmptyState(
-            symbol: "cloud",
+            symbol: canTryAgain ? "exclamationmark.triangle" : "cloud",
             title: text,
             subtitle: nil,
-            actionTitle: nil,
-            action: nil
+            actionTitle: canTryAgain ? "Try Again" : nil,
+            action: canTryAgain ? #selector(BrowserSplitViewController.refreshListing(_:)) : nil
         )
     }
 

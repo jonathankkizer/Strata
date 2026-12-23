@@ -22,7 +22,7 @@ final class FavoritesStore {
     private let defaults: UserDefaults
     private(set) var favorites: [Favorite] = []
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .strata) {
         self.defaults = defaults
         load()
     }

@@ -37,7 +37,10 @@ final class QuickLookController: NSObject {
     /// Whether the shared panel is currently showing our content.
     var isPreviewing: Bool {
         QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
+            && QLPreviewPanel.shared().dataSource === self
     }
+
+    var hasItem: Bool { item != nil }
 
     // MARK: - Presenting
 
@@ -63,7 +66,8 @@ final class QuickLookController: NSObject {
 
         let destination = PreviewCache.directory
             .appendingPathComponent(PreviewCache.relativePath(
-                account: account, container: container.name, object: object
+                account: account, container: container.name, object: object,
+                preferredExtension: BlobIcon.utType(for: object).preferredFilenameExtension
             ))
         let title = DownloadPlanning.fileName(forKey: object.key)
 
@@ -104,8 +108,9 @@ final class QuickLookController: NSObject {
         if openingPanel, !panel.isVisible {
             panel.makeKeyAndOrderFront(nil)
         }
-        // The panel may already be showing the previous selection.
+        // The panel may already be showing the previous selection, or another window's.
         if panel.isVisible {
+            if panel.dataSource !== self { panel.updateController() }
             panel.reloadData()
         }
     }
@@ -115,6 +120,7 @@ final class QuickLookController: NSObject {
         fetchTask?.cancel()
         fetchTask = nil
         fetchToken += 1
+        item = nil
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().orderOut(nil)
         }
@@ -141,7 +147,12 @@ final class QuickLookController: NSObject {
             + "\(formatter.string(fromByteCount: PreviewCache.maximumPreviewBytes)) preview limit. "
             + "Download it instead to open it in an app."
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        // On the window it's about, so the others stay usable.
+        if let window = NSApp.mainWindow {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 }
 

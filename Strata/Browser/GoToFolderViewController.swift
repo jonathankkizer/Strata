@@ -26,6 +26,7 @@ final class GoToFolderViewController: NSViewController {
         pathField.stringValue = initialPath
         pathField.font = .systemFont(ofSize: 13)
         pathField.delegate = self
+        pathField.setAccessibilityTitleUIElement(title)
         pathField.translatesAutoresizingMaskIntoConstraints = false
         // Return in the field is Go; Escape cancels via the standard sheet handling.
         pathField.target = self

@@ -38,6 +38,9 @@ final class ConnectAccountViewController: NSViewController {
 
     // Manual entry — shown in all non-loading states
     private let manualField = NSTextField()
+    /// Says why a typed name can't be connected to. Always laid out, so the sheet doesn't
+    /// jump as it comes and goes.
+    private let manualHint = NSTextField(labelWithString: " ")
 
     // Bottom buttons
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
@@ -116,12 +119,19 @@ final class ConnectAccountViewController: NSViewController {
         manualField.font = .systemFont(ofSize: 12)
         manualField.translatesAutoresizingMaskIntoConstraints = false
         manualField.target = self
-        manualField.action = #selector(manualFieldChanged)
+        // Return only: a field with an action swallows the key, so the default button
+        // never saw it.
+        manualField.action = #selector(manualFieldSubmitted)
+        manualField.setAccessibilityLabel("Account name")
         (manualField.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         NotificationCenter.default.addObserver(self,
             selector: #selector(manualFieldChanged),
             name: NSControl.textDidChangeNotification,
             object: manualField)
+
+        manualHint.font = .systemFont(ofSize: 11)
+        manualHint.textColor = .secondaryLabelColor
+        manualHint.translatesAutoresizingMaskIntoConstraints = false
 
         let footerSep = NSBox()
         footerSep.boxType = .separator
@@ -152,6 +162,7 @@ final class ConnectAccountViewController: NSViewController {
         view.addSubview(headerSep)
         view.addSubview(bodyContainer)
         view.addSubview(manualField)
+        view.addSubview(manualHint)
         view.addSubview(footerSep)
         view.addSubview(buttonRow)
 
@@ -180,7 +191,11 @@ final class ConnectAccountViewController: NSViewController {
             manualField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             manualField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
 
-            footerSep.topAnchor.constraint(equalTo: manualField.bottomAnchor, constant: 12),
+            manualHint.topAnchor.constraint(equalTo: manualField.bottomAnchor, constant: 4),
+            manualHint.leadingAnchor.constraint(equalTo: manualField.leadingAnchor),
+            manualHint.trailingAnchor.constraint(lessThanOrEqualTo: manualField.trailingAnchor),
+
+            footerSep.topAnchor.constraint(equalTo: manualHint.bottomAnchor, constant: 8),
             footerSep.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footerSep.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
@@ -232,6 +247,7 @@ final class ConnectAccountViewController: NSViewController {
         (searchField.cell as? NSSearchFieldCell)?.sendsSearchStringImmediately = true
         searchField.target = self
         searchField.action = #selector(searchChanged)
+        searchField.delegate = self
         NotificationCenter.default.addObserver(self,
             selector: #selector(searchChanged),
             name: NSControl.textDidChangeNotification,
@@ -250,6 +266,7 @@ final class ConnectAccountViewController: NSViewController {
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked)
+        tableView.setAccessibilityLabel("Accounts")
 
         tableScrollView.documentView = tableView
         tableScrollView.hasVerticalScroller = true
@@ -312,12 +329,14 @@ final class ConnectAccountViewController: NSViewController {
             spinner.stopAnimation(nil)
             manualField.isHidden = false
             embed(listStack, in: bodyContainer, height: Self.listBodyHeight)
+            view.window?.makeFirstResponder(searchField)
 
         case .fallback(let message):
             spinner.stopAnimation(nil)
             fallbackLabel.stringValue = message
             manualField.isHidden = false
             embed(fallbackStack, in: bodyContainer, height: 120)
+            view.window?.makeFirstResponder(manualField)
         }
 
         updateConnectEnabled()
@@ -470,7 +489,14 @@ final class ConnectAccountViewController: NSViewController {
         updateConnectEnabled()
     }
 
+    @objc private func manualFieldSubmitted() {
+        if connectButton.isEnabled { connectClicked() } else { NSSound.beep() }
+    }
+
     private func updateConnectEnabled() {
+        let typed = manualField.stringValue.trimmingCharacters(in: .whitespaces)
+        manualHint.stringValue = typed.isEmpty || manualEntryName() != nil
+            ? " " : "Account names are 3\u{2013}24 lowercase letters and numbers."
         switch state {
         case .loading:
             connectButton.isEnabled = false
@@ -518,6 +544,31 @@ final class ConnectAccountViewController: NSViewController {
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+}
+
+// MARK: - Filter field keys
+
+extension ConnectAccountViewController: NSSearchFieldDelegate {
+
+    /// Down Arrow goes to the list. Return connects to the highlighted account, or to the
+    /// only one left.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === searchField, !filteredAccounts.isEmpty else { return false }
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)):
+            if tableView.selectedRow < 0 { tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
+            return view.window?.makeFirstResponder(tableView) ?? false
+        case #selector(NSResponder.insertNewline(_:)):
+            if tableView.selectedRow < 0, filteredAccounts.count == 1 {
+                tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            }
+            guard tableView.selectedRow >= 0 else { return false }
+            connectClicked()
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -623,6 +674,9 @@ private final class AccountRowView: NSTableCellView {
     }
 
     private func refreshBadgeColor() {
-        badgeBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        // `cgColor` resolves against whatever is being drawn now, not this view.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            badgeBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        }
     }
 }

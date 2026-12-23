@@ -39,7 +39,7 @@ struct BrowseSort: Equatable, Sendable {
         if primary != .orderedSame {
             return ascending ? primary == .orderedAscending : primary == .orderedDescending
         }
-        let byName = lhs.key.localizedStandardCompare(rhs.key)
+        let byName = Self.compareNames(lhs, rhs)
         if byName != .orderedSame { return byName == .orderedAscending }
         return lhs.key < rhs.key
     }
@@ -47,7 +47,7 @@ struct BrowseSort: Equatable, Sendable {
     private func compare(_ lhs: StorageObject, _ rhs: StorageObject) -> ComparisonResult {
         switch key {
         case .name:
-            return lhs.key.localizedStandardCompare(rhs.key)
+            return Self.compareNames(lhs, rhs)
         case .kind:
             return lhs.kindDescription.localizedStandardCompare(rhs.kindDescription)
         case .dateModified:
@@ -57,6 +57,18 @@ struct BrowseSort: Equatable, Sendable {
         case .tier:
             return (lhs.storageClass ?? "").localizedStandardCompare(rhs.storageClass ?? "")
         }
+    }
+
+    /// Folders are compared without their closing slash, which is punctuation rather than
+    /// part of the name: with it, "logs/" sorted after "logs-old/".
+    private static func compareNames(_ lhs: StorageObject, _ rhs: StorageObject) -> ComparisonResult {
+        guard lhs.isPrefix, rhs.isPrefix else { return lhs.key.localizedStandardCompare(rhs.key) }
+        return String(lhs.key.dropLast()).localizedStandardCompare(String(rhs.key.dropLast()))
+    }
+
+    /// Sorted copy, made off the main thread: a hundred thousand names take a while.
+    func sorting(_ objects: [StorageObject]) async -> [StorageObject] {
+        await Task.detached(priority: .userInitiated) { objects.sorted(by: areInOrder) }.value
     }
 
     private static func compare<T: Comparable>(_ lhs: T, _ rhs: T) -> ComparisonResult {

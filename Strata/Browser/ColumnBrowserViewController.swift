@@ -103,7 +103,7 @@ private final class ColumnDividerView: NSView {
 /// One column in the Miller columns browser: a fixed-width pane listing the
 /// folders and blobs at a single prefix.
 @MainActor
-private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation {
 
     let location: BrowserLocation
     let containerView: NSView
@@ -120,6 +120,7 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     /// Everything listed for this column's folder.
     private(set) var allItems: [StorageObject] = []
     var loadToken = 0
+    var loadTask: Task<Void, Never>?
 
     /// Only the column showing the current folder is ever filtered; the rest keep "".
     var filterText = "" {
@@ -155,6 +156,9 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     var onSpace: (() -> Void)?
     /// ← — move focus to the parent column.
     var onExit: (() -> Void)?
+    /// The column was clicked, which moves the keyboard here even when it doesn't change
+    /// what's selected.
+    var onClick: (() -> Void)?
     /// Resolves an object to its shareable URL (provider-supplied), for Copy URL.
     var objectURL: ((StorageObject) -> URL?)?
     /// Builds the drag-out file promise for an object (provider-supplied).
@@ -268,11 +272,13 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         tableView.onArrowRight = { [weak self] in self?.onEnter?() }
         tableView.onArrowLeft = { [weak self] in self?.onExit?() }
         tableView.onSpace = { [weak self] in self?.onSpace?() }
+        tableView.onClick = { [weak self] in self?.onClick?() }
 
         // Blobs drag out to Finder; folders drag to the sidebar. Same as the list.
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
         tableView.setDraggingSourceOperationMask(.copy, forLocal: true)
-        tableView.setAccessibilityLabel("Objects")
+        // Named for its folder: there can be half a dozen of these side by side.
+        tableView.setAccessibilityLabel(location.segments.last ?? location.container)
 
         let menu = NSMenu()
         let quickLook = NSMenuItem(title: "Quick Look", action: #selector(BrowserSplitViewController.toggleQuickLook(_:)), keyEquivalent: "")
@@ -304,6 +310,10 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         menu.addItem(copyURL)
         menu.addItem(.separator())
         menu.addItem(SortMenu.makeItem(shortcuts: false))
+        menu.addItem(.separator())
+        let inspector = NSMenuItem(title: "Show Inspector", action: #selector(BrowserSplitViewController.toggleObjectInspector(_:)), keyEquivalent: "")
+        inspector.target = nil   // routed via the responder chain
+        menu.addItem(inspector)
         menu.delegate = self
         tableView.menu = menu
 
@@ -445,6 +455,8 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         }
 
         cell.configure(name: displayName(for: item), icon: BlobIcon.image(for: item), showChevron: item.isPrefix)
+        // There's no Kind column here, so the icon is what says which rows are folders.
+        cell.imageView?.setAccessibilityLabel(item.kindDescription)
         return cell
     }
 
@@ -509,6 +521,13 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         // Right-clicking inside a multiple selection acts on all of it, as in the Finder.
         guard clicked >= 0, !tableView.selectedRowIndexes.contains(clicked) else { return }
         tableView.selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
+    }
+
+    /// Copy URL needs a real blob; folders have no address of their own.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(copyURL(_:))
+            ? selectedObjects.contains { !$0.isPrefix }
+            : !selectedObjects.isEmpty
     }
 
     // MARK: - Copy Name / Copy Path (right-click, Finder parity)
@@ -613,7 +632,7 @@ private final class ColumnNameCellView: NSTableCellView {
 // MARK: - ColumnBrowserViewController
 
 @MainActor
-final class ColumnBrowserViewController: NSViewController {
+final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValidations {
 
     var provider: (any StorageProvider)?
 
@@ -661,6 +680,19 @@ final class ColumnBrowserViewController: NSViewController {
 
     // Message label shown when there is nothing to browse yet.
     private let messageLabel = NSTextField(labelWithString: "")
+    /// Under the message, when there's something to do about it. Sent up the responder
+    /// chain to the browser.
+    private let messageButton = NSButton(title: "", target: nil, action: nil)
+
+    /// The selection last reported, so moving focus without changing it is quiet.
+    private var reportedSelection: [String] = []
+
+    private func reportSelection(_ objects: [StorageObject]) {
+        let keys = objects.map { "\($0.key)\u{0}\($0.etag ?? "")" }
+        guard keys != reportedSelection else { return }
+        reportedSelection = keys
+        onSelectionChange?(objects)
+    }
 
     // MARK: - View lifecycle
 
@@ -707,6 +739,10 @@ final class ColumnBrowserViewController: NSViewController {
 
         view.addSubview(outerScrollView)
         view.addSubview(messageLabel)
+        messageButton.bezelStyle = .rounded
+        messageButton.translatesAutoresizingMaskIntoConstraints = false
+        messageButton.isHidden = true
+        view.addSubview(messageButton)
 
         NSLayoutConstraint.activate([
             outerScrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -717,6 +753,9 @@ final class ColumnBrowserViewController: NSViewController {
             messageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             messageLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+
+            messageButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            messageButton.topAnchor.constraint(equalTo: messageLabel.bottomAnchor, constant: 14),
         ])
     }
 
@@ -739,6 +778,7 @@ final class ColumnBrowserViewController: NSViewController {
     func show(_ newLocation: BrowserLocation) {
         clearColumns()
         messageLabel.isHidden = true
+        messageButton.isHidden = true
         outerScrollView.isHidden = false
 
         guard provider != nil else { return }
@@ -752,7 +792,7 @@ final class ColumnBrowserViewController: NSViewController {
         let col = addColumn(at: rootLocation)
 
         // After the root column loads, auto-expand into the requested prefix.
-        let segments = newLocation.prefix.split(separator: "/").map(String.init)
+        let segments = newLocation.segments
         loadColumn(col, thenExpand: segments)
 
         // Take keyboard focus so the arrow keys drive the columns immediately
@@ -809,20 +849,54 @@ final class ColumnBrowserViewController: NSViewController {
         } else {
             location = col.location
         }
+        // The inspector follows too: it was left on the file in the column just left,
+        // while Delete already meant the folder here.
+        reportSelection(col.selectedObjects)
     }
 
     func reload() {
-        // Re-run the load for every open column, preserving selected keys where possible.
-        let snapshot = columns
-        for col in snapshot {
-            loadColumnPreservingKey(col, selectedKeys: Set(col.selectedObjects.map(\.key)))
+        columns.forEach(loadColumnPreservingKey)
+    }
+
+    /// Lists again only the open columns that uploads to `keys` can have changed.
+    func reload(showing keys: [String]) {
+        for col in columns where keys.contains(where: { $0.hasPrefix(col.location.prefix) }) {
+            loadColumnPreservingKey(col)
         }
     }
 
-    func showMessage(_ text: String) {
+    /// Closes everything and drops any listing still on its way.
+    func reset() {
+        clearColumns()
+    }
+
+    /// Moves the keyboard to the column Find is narrowing; false when it has no rows.
+    func focusFilteredRows() -> Bool {
+        guard let index = columns.lastIndex(where: { $0.location == location }),
+              !columns[index].items.isEmpty else { return false }
+        if columns[index].selectedObjects.isEmpty { columns[index].selectFirstRow() }
+        focusColumn(at: index)
+        return true
+    }
+
+    func showMessage(_ text: String, canTryAgain: Bool = false) {
+        show(text, button: canTryAgain
+            ? ("Try Again", #selector(BrowserSplitViewController.refreshListing(_:))) : nil)
+    }
+
+    func showNoAccount() {
+        show("No Account Connected", button: ("Connect\u{2026}", #selector(BrowserSplitViewController.connectStorageAccount(_:))))
+    }
+
+    private func show(_ text: String, button: (title: String, action: Selector)?) {
         clearColumns()
         messageLabel.stringValue = text
         messageLabel.isHidden = false
+        messageButton.isHidden = button == nil
+        if let button {
+            messageButton.title = button.title
+            messageButton.action = button.action
+        }
         outerScrollView.isHidden = true
     }
 
@@ -830,10 +904,10 @@ final class ColumnBrowserViewController: NSViewController {
     /// matching the list surface. Acts on the focused column, so it opens what is
     /// highlighted rather than whatever sits deepest.
     func openSelection() {
-        guard let col = activeColumn, let object = col.selectedObject else { return }
-        if object.isPrefix {
+        guard let col = activeColumn, !col.selectedObjects.isEmpty else { return }
+        if col.selectedObject?.isPrefix == true {
             enterChild(of: col)
-        } else {
+        } else if !col.selectedObjects.contains(where: \.isPrefix) {
             NSApp.sendAction(#selector(BrowserSplitViewController.downloadSelection(_:)), to: nil, from: self)
         }
     }
@@ -870,6 +944,7 @@ final class ColumnBrowserViewController: NSViewController {
             guard let self, let col else { return }
             self.focusParent(of: col)
         }
+        col.onClick = { [weak self] in self?.syncLocationToFocus() }
         col.objectURL = { [weak self] object in
             guard let self, let provider = self.provider else { return nil }
             return provider.objectURL(forKey: object.key, in: StorageContainer(name: location.container))
@@ -990,6 +1065,10 @@ final class ColumnBrowserViewController: NSViewController {
         activeColumn?.forwardKeyDown(event)
     }
 
+    func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        item.action == #selector(copy(_:)) ? !selection.isEmpty : true
+    }
+
     /// Cmd+C: copy the selection — each real blob as a file promise (so
     /// pasting into the Finder downloads it), plus its path and URL. Matches the
     /// list surface.
@@ -1039,22 +1118,24 @@ final class ColumnBrowserViewController: NSViewController {
     }
 
     private func clearColumns() {
-        for col in columns {
-            stackView.removeArrangedSubview(col.containerView)
-            col.containerView.removeFromSuperview()
-        }
+        for col in columns { close(col) }
         columns.removeAll()
         location = nil
+        reportSelection([])
     }
 
     private func removeColumns(after index: Int) {
         guard index + 1 < columns.count else { return }
         let toRemove = columns[(index + 1)...]
-        for col in toRemove {
-            stackView.removeArrangedSubview(col.containerView)
-            col.containerView.removeFromSuperview()
-        }
+        for col in toRemove { close(col) }
         columns.removeSubrange((index + 1)...)
+    }
+
+    private func close(_ col: BrowseColumn) {
+        col.loadTask?.cancel()
+        col.loadToken += 1
+        stackView.removeArrangedSubview(col.containerView)
+        col.containerView.removeFromSuperview()
     }
 
     // MARK: - Selection handling
@@ -1087,7 +1168,7 @@ final class ColumnBrowserViewController: NSViewController {
             location = col.location
         }
 
-        onSelectionChange?(objects)
+        reportSelection(objects)
     }
 
     private func scrollToRevealLastColumn() {
@@ -1112,6 +1193,7 @@ final class ColumnBrowserViewController: NSViewController {
     private func loadColumn(_ col: BrowseColumn, thenExpand segments: [String]) {
         guard let provider else { return }
 
+        col.loadTask?.cancel()
         col.loadToken += 1
         let token = col.loadToken
         col.showSpinner()
@@ -1119,21 +1201,22 @@ final class ColumnBrowserViewController: NSViewController {
         let container = StorageContainer(name: col.location.container)
         let prefix = col.location.prefix
 
-        Task { @MainActor [weak self, weak col] in
-            guard let self else { return }
-
+        let sort = sort
+        col.loadTask = Task { @MainActor [weak self, weak col] in
             let result: Result<[StorageObject], Error>
             do {
-                result = .success(try await provider.listObjects(in: container, prefix: prefix))
+                let objects = try await provider.listObjects(in: container, prefix: prefix)
+                result = .success(await sort.sorting(objects))
             } catch {
                 result = .failure(error)
             }
 
-            guard let col, token == col.loadToken else { return }
+            guard let self, let col, token == col.loadToken else { return }
 
             switch result {
             case .success(let objects):
-                col.setItems(objects.sorted(by: self.sort.areInOrder))
+                // Sorted off the main thread; again here only if the sort changed since.
+                col.setItems(self.sort == sort ? objects : objects.sorted(by: self.sort.areInOrder))
                 col.reloadTable()
                 col.hideOverlays()
                 if objects.isEmpty { col.showEmptyLabel("Empty") }
@@ -1152,9 +1235,10 @@ final class ColumnBrowserViewController: NSViewController {
     }
 
     /// `reload()` variant that preserves the previously selected row.
-    private func loadColumnPreservingKey(_ col: BrowseColumn, selectedKeys: Set<String>) {
+    private func loadColumnPreservingKey(_ col: BrowseColumn) {
         guard let provider else { return }
 
+        col.loadTask?.cancel()
         col.loadToken += 1
         let token = col.loadToken
         col.showSpinner()
@@ -1162,24 +1246,29 @@ final class ColumnBrowserViewController: NSViewController {
         let container = StorageContainer(name: col.location.container)
         let prefix = col.location.prefix
 
-        Task { @MainActor [weak col] in
+        let sort = sort
+        col.loadTask = Task { @MainActor [weak self, weak col] in
             let result: Result<[StorageObject], Error>
             do {
-                result = .success(try await provider.listObjects(in: container, prefix: prefix))
+                let objects = try await provider.listObjects(in: container, prefix: prefix)
+                result = .success(await sort.sorting(objects))
             } catch {
                 result = .failure(error)
             }
 
-            guard let col, token == col.loadToken else { return }
+            guard let self, let col, token == col.loadToken else { return }
 
             switch result {
             case .success(let objects):
+                // Taken now rather than when the refresh began: the rows stay usable
+                // meanwhile, and a selection made since is the one to keep.
+                let selectedKeys = Set(col.selectedObjects.map(\.key))
                 self.isReselecting = true
-                col.setItems(objects.sorted(by: self.sort.areInOrder))
+                col.setItems(self.sort == sort ? objects : objects.sorted(by: self.sort.areInOrder))
                 col.reloadTable()
                 col.hideOverlays()
                 if objects.isEmpty { col.showEmptyLabel("Empty") }
-                let remaining = selectedKeys.filter { key in col.items.contains { $0.key == key } }
+                let remaining = selectedKeys.intersection(col.items.map(\.key))
                 if remaining.isEmpty {
                     col.deselectAll()
                 } else {
@@ -1191,6 +1280,9 @@ final class ColumnBrowserViewController: NSViewController {
                 // highlighted beside the old folder's contents.
                 if !selectedKeys.isEmpty, remaining.isEmpty {
                     self.handleSelection([], inColumn: col)
+                } else if col === self.activeColumn {
+                    // Same rows, perhaps a newer version of the file.
+                    self.reportSelection(col.selectedObjects)
                 }
 
             case .failure(let error):

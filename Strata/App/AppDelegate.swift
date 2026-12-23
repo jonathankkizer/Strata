@@ -67,7 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             alert.messageText = "Quit Strata?"
             let noun = count == 1 ? "transfer" : "transfers"
             alert.informativeText = "\(count) \(noun) in progress will be cancelled."
-            alert.addButton(withTitle: "Quit")
+            // Destructive, so that Return (which ⌘Q's fingers are already near) doesn't
+            // throw away an hour's upload.
+            alert.addButton(withTitle: "Quit").hasDestructiveAction = true
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
@@ -102,6 +104,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// button isn't shown.
     @objc func newWindowForTab(_ sender: Any?) {
         newBrowserTab(sender)
+    }
+
+    // MARK: - Commands with no browser window to take them
+
+    // These share their names with the browser's own, which handles them first. They get
+    // here when there's no browser window in front, and open one.
+
+    @objc func connectStorageAccount(_ sender: Any?) {
+        openBrowserWindow(sender: nil).browser.connectStorageAccount(sender)
+    }
+
+    @objc func goToFavoriteMenuItem(_ sender: Any?) {
+        guard let id = (sender as? NSMenuItem)?.representedObject as? UUID,
+              let favorite = FavoritesStore.shared.favorite(withID: id) else { return }
+        openBrowserWindow(sender: nil).browser.goToFavorite(favorite)
     }
 
     /// Window ▸ Transfers: shows the window, or closes it if it's already in front.
@@ -169,6 +186,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 let controller = makeBrowserWindowController()
                 controller.browser.restore(tab)
                 guard let window = controller.window else { continue }
+                // A tab only connects when it's first brought forward; until then its
+                // title is all there is to tell it from the others.
+                window.title = tab.title
                 if let first = tabWindows.first {
                     first.addTabbedWindow(window, ordered: .above)
                 } else {
@@ -187,7 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func captureSession() -> BrowserSession {
         var seen = Set<ObjectIdentifier>()
         var windows: [BrowserSession.Window] = []
-        for window in NSApp.orderedWindows where window.contentViewController is BrowserSplitViewController {
+        // `orderedWindows` leaves out minimised ones, which are no less open.
+        let all = NSApp.orderedWindows + browserWindowControllers.compactMap(\.window)
+        for window in all where window.contentViewController is BrowserSplitViewController {
             guard !seen.contains(ObjectIdentifier(window)) else { continue }
             let group = window.tabbedWindows ?? [window]
             group.forEach { seen.insert(ObjectIdentifier($0)) }

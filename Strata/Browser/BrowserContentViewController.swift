@@ -36,11 +36,16 @@ final class BrowserContentViewController: NSViewController {
         }
     }
 
+    /// Only what the view on screen reports: the other may still be finishing a load.
     var onSelectionChange: (([StorageObject]) -> Void)? {
         didSet {
-            list.onSelectionChange = onSelectionChange
-            columns.onSelectionChange = onSelectionChange
+            list.onSelectionChange = { [weak self] in self?.report($0, from: .list) }
+            columns.onSelectionChange = { [weak self] in self?.report($0, from: .columns) }
         }
+    }
+
+    private func report(_ selection: [StorageObject], from source: BrowseMode) {
+        if source == mode { onSelectionChange?(selection) }
     }
 
     /// Files dropped onto either view, with the folder they were dropped into.
@@ -104,6 +109,8 @@ final class BrowserContentViewController: NSViewController {
         didSet {
             guard mode != oldValue else { return }
             applyMode(carrying: oldValue == .list ? list.location : columns.location)
+            // The other view has a selection of its own, or none.
+            onSelectionChange?(selection)
         }
     }
 
@@ -127,6 +134,34 @@ final class BrowserContentViewController: NSViewController {
         case .list: list.reload()
         case .columns: columns.reload()
         }
+    }
+
+    /// Catches up with uploads to `keys`, listing again only what they changed.
+    func reload(showing keys: [String]) {
+        switch mode {
+        case .list:
+            if let prefix = list.location?.prefix, keys.contains(where: { $0.hasPrefix(prefix) }) { list.reload() }
+        case .columns:
+            columns.reload(showing: keys)
+        }
+    }
+
+    /// Forgets the last account in both views, so neither can bring its rows back.
+    func reset(for provider: any StorageProvider) {
+        self.provider = provider
+        list.location = nil
+        columns.reset()
+        updatePathBar(for: nil)
+    }
+
+    func cancelLoading() {
+        list.cancelLoading()
+        columns.reset()
+    }
+
+    /// Moves the keyboard to the rows; false when there are none.
+    func focusResults() -> Bool {
+        mode == .list ? list.focusRows() : columns.focusFilteredRows()
     }
 
     func openSelection() {
@@ -161,9 +196,13 @@ final class BrowserContentViewController: NSViewController {
         columns.applySort(sort)
     }
 
-    func showMessage(_ text: String) {
-        list.showMessage(text)
-        columns.showMessage(text)
+    /// What's shown instead of a folder, in whichever view is chosen.
+    private var message: (text: String, canTryAgain: Bool)?
+
+    func showMessage(_ text: String, canTryAgain: Bool = false) {
+        message = (text, canTryAgain)
+        list.showMessage(text, canTryAgain: canTryAgain)
+        columns.showMessage(text, canTryAgain: canTryAgain)
     }
 
     // MARK: - View
@@ -213,8 +252,12 @@ final class BrowserContentViewController: NSViewController {
 
         // Both surfaces report location changes to the one shared path bar, and on to
         // the coordinator so the window title follows.
-        list.onLocationChange = { [weak self] location in self?.handleLocationChange(location) }
-        columns.onLocationChange = { [weak self] location in self?.handleLocationChange(location) }
+        list.onLocationChange = { [weak self] location in
+            if self?.mode == .list { self?.handleLocationChange(location) }
+        }
+        columns.onLocationChange = { [weak self] location in
+            if self?.mode == .columns { self?.handleLocationChange(location) }
+        }
 
         // A list header click updates the shared sort so the columns view + menus follow.
         list.onSortChange = { [weak self] newSort in self?.handleListSortChange(newSort) }
@@ -285,7 +328,7 @@ final class BrowserContentViewController: NSViewController {
         items.append(root)
         for segment in location.segments {
             let item = NSPathControlItem()
-            item.title = segment
+            item.title = segment.isEmpty ? "/" : segment
             item.image = folderPathIcon
             items.append(item)
         }
@@ -332,8 +375,10 @@ final class BrowserContentViewController: NSViewController {
         case .columns:
             if let location {
                 columns.show(location)
+            } else if let message {
+                columns.showMessage(message.text, canTryAgain: message.canTryAgain)
             } else {
-                columns.showMessage("Select a container to begin.")
+                columns.showNoAccount()
             }
         }
     }

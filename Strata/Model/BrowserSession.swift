@@ -17,6 +17,11 @@ struct BrowserSession: Codable, Equatable, Sendable {
         /// `BrowseMode` raw value: list or columns.
         var mode: Int
 
+        /// What the tab is called before it has connected.
+        var title: String {
+            location.map { $0.segments.last ?? $0.container } ?? account.name
+        }
+
         var location: BrowserLocation? {
             container.map { BrowserLocation(container: $0, prefix: prefix) }
         }

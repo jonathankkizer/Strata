@@ -121,7 +121,7 @@ struct UpdateAlertController {
         return scroll
     }
 
-    private static func renderedReleaseNotes(body: String) -> NSAttributedString {
+    static func renderedReleaseNotes(body: String) -> NSAttributedString {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
             .foregroundColor: NSColor.textColor,
@@ -132,9 +132,22 @@ struct UpdateAlertController {
         guard let parsed = try? AttributedString(markdown: body, options: options) else {
             return NSAttributedString(string: body, attributes: attributes)
         }
-        let rendered = NSMutableAttributedString(parsed)
+        // Foundation marks a run as bold or code without choosing a font for it, and a text
+        // view draws only what has one.
+        let rendered = NSMutableAttributedString()
+        for run in parsed.runs {
+            var attributes = attributes
+            let intent = run.inlinePresentationIntent ?? []
+            var font = intent.contains(.code)
+                ? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize - 1, weight: .regular)
+                : NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            if intent.contains(.stronglyEmphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+            if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            attributes[.font] = font
+            if let link = run.link { attributes[.link] = link }
+            rendered.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
+        }
         let everything = NSRange(location: 0, length: rendered.length)
-        rendered.addAttributes(attributes, range: everything)
         // A text view opens whatever a link names, `file:` and `smb:` included.
         rendered.enumerateAttribute(.link, in: everything) { value, range, _ in
             let url = value as? URL ?? (value as? String).flatMap(URL.init(string:))

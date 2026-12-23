@@ -58,6 +58,7 @@ final class TransfersViewController: NSViewController {
         tableView.backgroundColor = .clear
         tableView.rowHeight = rowHeight
         tableView.selectionHighlightStyle = .none
+        tableView.setAccessibilityLabel("Transfers")
         tableView.dataSource = self
         tableView.delegate = self
         tableView.intercellSpacing = NSSize(width: 0, height: 0)

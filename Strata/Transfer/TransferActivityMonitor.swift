@@ -13,6 +13,9 @@ final class TransferActivityMonitor {
     /// Terminal transfers already counted, so a queue change doesn't count them twice.
     private var counted = Set<UUID>()
     private var dockView: DockProgressView?
+    /// What the Dock icon shows now. Progress ticks a dozen times a second, and each
+    /// redraw rebuilds the icon and sends it to the Dock.
+    private var drawn: (count: Int, percent: Int)?
     private var hasRequestedAuthorization = false
 
     func start() {
@@ -32,6 +35,8 @@ final class TransferActivityMonitor {
         let queue = TransferQueue.shared
         let tile = NSApp.dockTile
         guard queue.hasActive else {
+            guard drawn != nil else { return }
+            drawn = nil
             tile.badgeLabel = nil
             if dockView != nil {
                 dockView = nil
@@ -40,7 +45,10 @@ final class TransferActivityMonitor {
             tile.display()
             return
         }
-        tile.badgeLabel = String(queue.activeCount)
+        let now = (count: queue.activeCount, percent: Int(queue.aggregateFraction * 100))
+        if let drawn, drawn == now { return }
+        drawn = now
+        tile.badgeLabel = String(now.count)
         let view = dockView ?? DockProgressView(frame: NSRect(origin: .zero, size: tile.size))
         if dockView == nil {
             dockView = view

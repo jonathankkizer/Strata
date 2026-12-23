@@ -194,6 +194,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         heading.textColor = .secondaryLabelColor
 
         favoritesTable.headerView = nil
+        favoritesTable.setAccessibilityLabel("Saved Places")
         favoritesTable.backgroundColor = .clear
         favoritesTable.rowSizeStyle = .custom
         favoritesTable.rowHeight = 44

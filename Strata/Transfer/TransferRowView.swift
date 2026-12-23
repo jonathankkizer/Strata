@@ -119,6 +119,7 @@ final class TransferRowView: NSView {
         // Only uploads emit a storage event, so only uploads carry the event badge.
         if let event = item.predictedEvent {
             badgeLabel.stringValue = event.eventName
+            badgeLabel.setAccessibilityLabel("Event: \(event.eventName)")
             badgeBox.toolTip = event.summary
             badgeBox.isHidden = false
         } else {
@@ -174,10 +175,15 @@ final class TransferRowView: NSView {
         actionButton.isEnabled = enabled
         actionButton.toolTip = tooltip
         actionButton.setAccessibilityLabel(tooltip)
+        // The finished upload's tick is decoration; the row already says "Completed".
+        actionButton.setAccessibilityElement(enabled)
     }
 
     private func refreshBadgeColor() {
-        badgeBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        // `cgColor` resolves against whatever is being drawn now, not this view.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            badgeBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        }
     }
 
     @objc private func actionClicked() {

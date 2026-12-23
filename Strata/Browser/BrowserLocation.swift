@@ -6,9 +6,14 @@ struct BrowserLocation: Sendable, Equatable {
     var container: String
     var prefix: String
 
-    /// The prefix split into path segments, e.g. `a/b/` -> ["a", "b"].
+    /// The prefix split into path segments, e.g. `a/b/` -> ["a", "b"]. Joining them back
+    /// up, each with its slash, always gives the prefix again. That matters for keys like
+    /// `a//b/c`, where the middle segment is empty: dropping it would name a different
+    /// folder, which probably doesn't exist.
     var segments: [String] {
-        prefix.split(separator: "/").map(String.init)
+        guard !prefix.isEmpty else { return [] }
+        let parts = prefix.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        return parts.last == "" ? Array(parts.dropLast()) : parts
     }
 }
 
