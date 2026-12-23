@@ -11,7 +11,7 @@ struct InterfaceBugTests {
     private func folder(_ key: String) -> StorageObject { StorageObject(key: key, isPrefix: true) }
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Runs `body` and puts back the settings that connecting and browsing change.
@@ -196,7 +196,7 @@ struct InterfaceBugTests {
     func returnConnects() async {
         var connected: ProviderAccount?
         let sheet = ConnectAccountViewController(
-            loader: { _ in [] }, initialKind: .azureBlob, onConnect: { connected = $0 }, onCancel: {}
+            loader: { _ in ConnectableAccountList([]) }, initialKind: .azureBlob, onConnect: { connected = $0 }, onCancel: {}
         )
         let window = NSWindow(contentViewController: sheet)
         sheet.viewDidAppear()

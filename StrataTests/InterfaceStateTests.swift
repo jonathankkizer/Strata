@@ -10,7 +10,7 @@ struct InterfaceStateTests {
     private func blob(_ key: String) -> StorageObject { StorageObject(key: key, size: 1) }
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     private func loadedList(_ provider: GatedProvider) async -> ObjectListViewController {

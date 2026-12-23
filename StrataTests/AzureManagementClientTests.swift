@@ -51,7 +51,7 @@ struct AzureManagementClientTests {
 
     @Test("Aggregates accounts across all subscriptions, sorted by name")
     func listsAllAccountsSorted() async throws {
-        let accounts = try await makeClient().listAllStorageAccounts()
+        let accounts = try await makeClient().listAllStorageAccounts().accounts
         // sub-1 → acctone/accttwo/acctthree, sub-2 → zzaccount ; sorted by name
         #expect(accounts.map(\.name) == ["acctone", "acctthree", "accttwo", "zzaccount"])
         let zz = try #require(accounts.first { $0.name == "zzaccount" })

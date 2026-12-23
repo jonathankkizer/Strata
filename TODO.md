@@ -41,21 +41,16 @@ Azure accounts.
 
 Open, backend:
 
-- [ ] **D1. Downloads aren't quarantined.** Browsers mark what they save so that
-  Gatekeeper checks it; Strata doesn't. Decide whether to set
-  `com.apple.quarantine`.
-- [ ] **D2. Azure folder markers list as a blank row.** A blob named exactly like the
-  folder being listed has nothing left to show. Also `<Name Encoded="true">`.
-- [ ] **D3. Folder uploads skip files silently.** Hidden, unreadable and out-of-tree
-  files are left out without a word; say how many.
-- [ ] **D4. Multipart parts go one at a time.** Send a few at once.
-- [ ] **D5. A lost reply to CompleteMultipartUpload** leaves a finished upload
-  reported as failed, because the retry gets `NoSuchUpload`.
-- [ ] **D6. Credential refresh.** A cancelled caller still waits for a shared refresh.
-- [ ] **D7. Resume data** is dropped after a busy reply, and can be written after a
-  cancel has already returned.
-- [ ] **D8. A partial account list looks complete** when only some subscriptions fail.
-- [ ] **D9. China regions** (`cn-*`) need their own endpoint suffix.
+- [x] **D1–D6, D8, D9** (`fix/backend-remaining`): downloads are quarantined; Azure
+  folder markers and encoded names; folder uploads say what they leave out; parts and
+  blocks go four at a time; a lost reply to CompleteMultipartUpload is checked against
+  the object; a cancelled caller doesn't wait for a shared credential refresh; the
+  account list names subscriptions it couldn't read; `cn-*` endpoints. Also S3 deletes
+  in batches, and GetBucketLocation through the global endpoint.
+- [x] **D7. Resume data.** Stopping now waits for it. The other half can't be fixed on
+  URLSession: after a "busy" reply to a resumed download it has already discarded the
+  partial file, so the next try starts over. Fixing that means writing ranged downloads
+  by hand.
 
 Open, interface:
 

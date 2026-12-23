@@ -137,6 +137,14 @@ final class S3Provider: StorageProvider {
         }
     }
 
+    let deletionBatchSize = S3RESTClient.deletionBatchSize
+
+    func delete(keys: [String], in container: StorageContainer) async throws -> [String: any Error] {
+        try await withRegionalClient(for: container.name) { client in
+            try await client.deleteObjects(bucket: container.name, keys: keys)
+        }
+    }
+
     func listAllKeys(under prefix: String, in container: StorageContainer) async throws -> [StorageObject] {
         // No delimiter: S3 stops synthesising CommonPrefixes and returns every key
         // beneath the prefix, however deep.

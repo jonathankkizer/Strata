@@ -20,6 +20,14 @@ struct StorageAccountRef: Sendable, Hashable, Identifiable {
     var isHierarchicalNamespace: Bool
 }
 
+/// What could be listed, and how much couldn't: without the second part, a list that's
+/// missing an account looks the same as one that isn't.
+struct StorageAccountListing: Sendable {
+    var accounts: [StorageAccountRef]
+    /// Subscriptions whose accounts couldn't be read.
+    var unreadable: [AzureSubscription]
+}
+
 enum AzureManagementError: Error, Sendable {
     case notHTTPResponse
     /// A valid token, but the identity can't read management resources (no reader
@@ -118,38 +126,44 @@ struct AzureManagementClient: Sendable {
     }
 
     /// Every storage account across every visible subscription, enumerated
-    /// concurrently. A subscription that can't be read is skipped rather than failing
+    /// concurrently. A subscription that can't be read is reported rather than failing
     /// the whole listing, but if that leaves nothing at all the reason is thrown: an
     /// empty list would say there are no accounts.
-    func listAllStorageAccounts() async throws -> [StorageAccountRef] {
+    func listAllStorageAccounts() async throws -> StorageAccountListing {
         let subscriptions = try await listSubscriptions()
 
-        let (accounts, failure) = await withTaskGroup(of: Result<[StorageAccountRef], any Error>.self) { group in
+        typealias Reply = (subscription: AzureSubscription, result: Result<[StorageAccountRef], any Error>)
+        let (accounts, unreadable, failure) = await withTaskGroup(of: Reply.self) { group in
             var remaining = subscriptions.makeIterator()
             func addNext() {
                 guard let subscription = remaining.next() else { return }
                 group.addTask {
-                    do { return .success(try await listStorageAccounts(in: subscription)) } catch { return .failure(error) }
+                    do { return (subscription, .success(try await listStorageAccounts(in: subscription))) }
+                    catch { return (subscription, .failure(error)) }
                 }
             }
             for _ in 0..<Self.concurrency { addNext() }
             var all: [StorageAccountRef] = []
+            var unreadable: [AzureSubscription] = []
             var failure: (any Error)?
-            for await result in group {
-                switch result {
+            for await reply in group {
+                switch reply.result {
                 case .success(let batch): all.append(contentsOf: batch)
-                case .failure(let error): failure = failure ?? error
+                case .failure(let error):
+                    unreadable.append(reply.subscription)
+                    failure = failure ?? error
                 }
                 addNext()
             }
-            return (all, failure)
+            return (all, unreadable, failure)
         }
         try Task.checkCancellation()
         if accounts.isEmpty, let failure { throw failure }
 
-        return accounts.sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+        return StorageAccountListing(
+            accounts: accounts.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
+            unreadable: unreadable.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+        )
     }
 
     // MARK: - Transport

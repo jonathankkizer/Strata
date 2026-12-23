@@ -121,15 +121,12 @@ actor AWSCLICredentialProvider: AWSCredentialSource {
         if let cached, cached.isValid(asOf: now, refreshMargin: configuration.refreshMargin) {
             return cached
         }
-        let fresh: AWSCredentials
-        if let refreshing {
-            fresh = try await refreshing.value
-        } else {
-            let task = Task { try await fetch() }
-            refreshing = task
+        let refresh = refreshing ?? Task {
             defer { refreshing = nil }
-            fresh = try await task.value
+            return try await fetch()
         }
+        refreshing = refresh
+        let fresh = try await refresh.valueUnlessCancelled
         // An expired result means the underlying session is gone — surfaced as its own
         // error so the UI can say "run aws sso login" instead of "access denied" after
         // the first signed request fails.

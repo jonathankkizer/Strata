@@ -6,7 +6,7 @@ final class ConnectAccountViewController: NSViewController {
     /// Enumerates the accounts on offer for one provider. Async and throwing because
     /// both providers reach outside the app to answer — Azure to Resource Manager, S3
     /// to the AWS config on disk.
-    typealias AccountLoader = @Sendable (ProviderKind) async throws -> [ConnectableAccount]
+    typealias AccountLoader = @Sendable (ProviderKind) async throws -> ConnectableAccountList
 
     private let loader: AccountLoader
     private let onConnect: (ProviderAccount) -> Void
@@ -31,6 +31,9 @@ final class ConnectAccountViewController: NSViewController {
     private let searchField = NSSearchField()
     private let tableScrollView = NSScrollView()
     private let tableView = NSTableView()
+
+    /// Says so when the list isn't all of them.
+    private let incompleteLabel = NSTextField(labelWithString: "")
 
     // Fallback / error state
     private let fallbackStack = NSStackView()
@@ -280,7 +283,17 @@ final class ConnectAccountViewController: NSViewController {
         listStack.addArrangedSubview(searchField)
         listStack.addArrangedSubview(tableScrollView)
 
-        tableScrollView.heightAnchor.constraint(equalToConstant: 220).isActive = true
+        incompleteLabel.font = .systemFont(ofSize: 11)
+        incompleteLabel.textColor = .secondaryLabelColor
+        incompleteLabel.lineBreakMode = .byTruncatingTail
+        incompleteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        incompleteLabel.isHidden = true
+        listStack.addArrangedSubview(incompleteLabel)
+
+        // Gives up a line to the note above when there is one.
+        let height = tableScrollView.heightAnchor.constraint(equalToConstant: 220)
+        height.priority = .defaultHigh
+        height.isActive = true
     }
 
     private func buildFallbackState() {
@@ -393,12 +406,16 @@ final class ConnectAccountViewController: NSViewController {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let accounts = try await self.loader(kind)
+                let listing = try await self.loader(kind)
+                let accounts = listing.accounts
                 // The sheet may have been dismissed, or the user may have switched
                 // provider while this was in flight — either way the answer is stale.
                 guard self.view.window != nil, token == self.loadToken else { return }
                 self.allAccounts = accounts
                 self.filteredAccounts = accounts
+                self.incompleteLabel.stringValue = listing.note ?? ""
+                self.incompleteLabel.toolTip = listing.noteDetail
+                self.incompleteLabel.isHidden = listing.note == nil
                 if accounts.isEmpty {
                     self.applyState(.fallback(Self.emptyMessage(for: kind)))
                 } else {

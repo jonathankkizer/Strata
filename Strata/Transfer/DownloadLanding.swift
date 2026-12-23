@@ -28,8 +28,12 @@ struct DownloadLanding {
     /// instead, skipping `avoiding` (paths other downloads are headed for).
     func place(replacing: Bool, avoiding claimed: Set<String>) throws -> URL {
         let manager = FileManager.default
+        Quarantine.mark(stagedURL)
         if replacing, manager.fileExists(atPath: destination.path) {
-            return try manager.replaceItemAt(destination, withItemAt: stagedURL) ?? destination
+            let placed = try manager.replaceItemAt(destination, withItemAt: stagedURL) ?? destination
+            // A replaced file keeps the old one's attributes, this among them.
+            Quarantine.mark(placed)
+            return placed
         }
         // `moveItem` refuses to overwrite, so if something takes the name between the
         // check and the move this goes round again rather than destroying it.

@@ -87,6 +87,14 @@ protocol StorageProvider: Sendable {
     /// to retry.
     func delete(key: String, in container: StorageContainer) async throws
 
+    /// The most keys `delete(keys:in:)` should be given at once. One means the service
+    /// has no batch request worth using.
+    var deletionBatchSize: Int { get }
+
+    /// Removes several objects, returning why for each one that couldn't be. Throws when
+    /// the request as a whole failed.
+    func delete(keys: [String], in container: StorageContainer) async throws -> [String: any Error]
+
     /// Every real key under `prefix`, with no folder collapsing. A folder is only a
     /// prefix, so this is what deleting one actually has to remove.
     func listAllKeys(under prefix: String, in container: StorageContainer) async throws -> [StorageObject]
@@ -103,6 +111,13 @@ extension StorageProvider {
     /// parameter threaded alongside it, and without assuming a cloud.
     var account: ProviderAccount {
         ProviderAccount(kind: kind, name: displayName)
+    }
+
+    var deletionBatchSize: Int { 1 }
+
+    func delete(keys: [String], in container: StorageContainer) async throws -> [String: any Error] {
+        for key in keys { try await delete(key: key, in: container) }
+        return [:]
     }
 
     func upload(from fileURL: URL, toKey key: String, in container: StorageContainer, contentType: String?, plan: UploadPlan, resume: UploadResumeState, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {

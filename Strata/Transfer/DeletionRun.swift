@@ -2,11 +2,9 @@ import Foundation
 
 /// Executes a `DeletionPlan` against a provider.
 ///
-/// Deletes go one key at a time with bounded concurrency rather than through a batch
-/// API. S3's `DeleteObjects` would collapse a thousand keys into one request, but Azure
-/// has no equivalent worth the complexity, and per-key requests buy two things that
-/// matter more here than round trips: honest progress, and knowing exactly which keys
-/// failed when some of them do.
+/// Keys go in batches of whatever size the provider takes: a few hundred to a request on
+/// S3, one on Azure, which has no batch delete worth the complexity. Either way the
+/// provider says which keys failed, and progress counts keys rather than requests.
 struct DeletionRun: Sendable {
 
     let provider: any StorageProvider
@@ -29,23 +27,21 @@ struct DeletionRun: Sendable {
         // Depth batch by depth batch, deepest first, so a hierarchical account's
         // directories are emptied before they are removed. Concurrency is bounded
         // *within* a batch — a parent is never in flight alongside its own children.
-        for chunk in plan.batches.flatMap({ $0.chunked(into: Self.concurrency) }) {
+        let size = max(1, provider.deletionBatchSize)
+        for chunk in plan.batches.flatMap({ $0.chunked(into: size).chunked(into: Self.concurrency) }) {
             if Task.isCancelled { break }
 
             let (chunkFailures, done) = await withTaskGroup(of: Outcome.self) { group in
-                for key in chunk {
+                for keys in chunk {
                     group.addTask {
                         do {
-                            try await provider.delete(key: key, in: container)
-                            return .deleted
+                            let refused = try await provider.delete(keys: keys, in: container)
+                            return .finished(keys.count, refused.map { describe($0.key, $0.value) }.sorted { $0.key < $1.key })
                         } catch where Self.isCancellation(error) {
                             // Stop was pressed. Not a failure, and not known to be gone.
                             return .stopped
                         } catch {
-                            return .failed(DeletionFailure(
-                                key: key,
-                                message: StorageErrorText.summary(for: error, kind: provider.kind)
-                            ))
+                            return .finished(keys.count, keys.map { describe($0, error) })
                         }
                     }
                 }
@@ -53,8 +49,7 @@ struct DeletionRun: Sendable {
                 var done = 0
                 for await outcome in group {
                     switch outcome {
-                    case .deleted: done += 1
-                    case .failed(let failure): done += 1; collected.append(failure)
+                    case .finished(let count, let failures): done += count; collected += failures
                     case .stopped: break
                     }
                 }
@@ -70,8 +65,13 @@ struct DeletionRun: Sendable {
     }
 
     private enum Outcome: Sendable {
-        case deleted, stopped
-        case failed(DeletionFailure)
+        case stopped
+        /// How many keys were dealt with, and those that couldn't be deleted.
+        case finished(Int, [DeletionFailure])
+    }
+
+    private func describe(_ key: String, _ error: any Error) -> DeletionFailure {
+        DeletionFailure(key: key, message: StorageErrorText.summary(for: error, kind: provider.kind))
     }
 
     private static func isCancellation(_ error: any Error) -> Bool {
