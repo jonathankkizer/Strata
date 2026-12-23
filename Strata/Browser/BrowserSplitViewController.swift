@@ -280,7 +280,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(navigateToEnclosingFolder(_:)):
             return content.canNavigateUp
         case #selector(openSelection(_:)):
-            return provider != nil
+            // One folder to go into, or any number of blobs to download.
+            let selection = content.selection
+            return provider != nil && !selection.isEmpty && (selection.count == 1 || !selection.contains(where: \.isPrefix))
         case #selector(sortBy(_:)):
             if let menuItem = item as? NSMenuItem, let key = menuItem.representedObject as? SortKey {
                 menuItem.state = content.sort.key == key ? .on : .off

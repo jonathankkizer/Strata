@@ -28,6 +28,7 @@ final class DeleteConfirmationViewController: NSViewController {
     private var plan: DeletionPlan?
     private var recovery: DeletionRecovery = .unknown
     private var deletion: Task<Void, Never>?
+    private var preparation: Task<Void, Never>?
 
     // Chrome
     private let symbol = NSImageView()
@@ -135,7 +136,9 @@ final class DeleteConfirmationViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        prepare()
+        // Appearing again (the window was minimised, say) mustn't count again, and
+        // certainly not while the delete is running.
+        if preparation == nil { prepare() }
     }
 
     // MARK: - Preparation
@@ -143,13 +146,14 @@ final class DeleteConfirmationViewController: NSViewController {
     /// Expands the folders and asks the account about retention, concurrently — neither
     /// answer depends on the other, and the sheet is already on screen waiting for both.
     private func prepare() {
-        Task { @MainActor [weak self] in
+        preparation = Task { @MainActor [weak self] in
             guard let self else { return }
 
             async let recoveryAnswer = provider.deletionRecovery(in: container)
             let (expanded, unlisted) = await expandFolders()
 
             self.recovery = await recoveryAnswer
+            guard !Task.isCancelled else { return }
             let plan = DeletionPlan.make(selection: selection, expandedKeys: expanded)
             self.plan = plan
 
@@ -250,6 +254,8 @@ final class DeleteConfirmationViewController: NSViewController {
     }
 
     private func finish(_ outcome: Outcome) {
+        // Counting a huge folder would otherwise carry on after Cancel.
+        preparation?.cancel()
         dismiss(nil)
         onFinish(outcome)
     }

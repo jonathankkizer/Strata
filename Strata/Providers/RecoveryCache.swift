@@ -11,17 +11,22 @@ import Foundation
 /// retention is a service property, and one bucket on S3, where versioning is per-bucket.
 actor RecoveryCache {
 
-    private var byScope: [String: DeletionRecovery] = [:]
+    private var byScope: [String: (answer: DeletionRecovery, at: Date)] = [:]
+
+    /// Long enough that deleting several things in a row asks once; short enough that
+    /// turning versioning off doesn't leave the sheet promising an undo all day.
+    static let lifetime: TimeInterval = 300
 
     func value(
         for scope: String = "",
+        asOf now: Date = Date(),
         _ load: @Sendable () async throws -> DeletionRecovery
     ) async -> DeletionRecovery {
-        if let known = byScope[scope] { return known }
+        if let known = byScope[scope], now.timeIntervalSince(known.at) < Self.lifetime { return known.answer }
         // A policy that can't be read is `.unknown`, never an error: not knowing whether
         // a delete is reversible is a thing to tell the user, not a reason to stop them.
         let result = (try? await load()) ?? .unknown
-        byScope[scope] = result
+        byScope[scope] = (result, now)
         return result
     }
 }

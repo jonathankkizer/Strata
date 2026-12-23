@@ -41,6 +41,10 @@ final class InspectorViewController: NSViewController {
     /// The hairline between the browse pane and the inspector. Internal for tests.
     private(set) var separator: NSBox?
     private var loadToken = 0
+    private var metadataTask: Task<Void, Never>?
+    /// How long a selection has to rest before its details are fetched, so holding an
+    /// arrow key down a listing doesn't send a request for every row passed.
+    private static let settleDelay: Duration = .milliseconds(150)
     /// Which cloud the shown objects live on. Event prediction is stated in the
     /// provider's own vocabulary, so with no provider connected there is nothing
     /// truthful to predict and the section is omitted.
@@ -152,6 +156,7 @@ final class InspectorViewController: NSViewController {
     func present(objects: [StorageObject], provider: (any StorageProvider)?, containerName: String?) {
         loadToken += 1
         let token = loadToken
+        metadataTask?.cancel()
         providerKind = provider?.kind
         shown = objects
         shownMetadata = nil
@@ -165,7 +170,9 @@ final class InspectorViewController: NSViewController {
 
         guard !object.isPrefix, let provider, let containerName else { return }
 
-        Task { @MainActor in
+        metadataTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.settleDelay)
+            guard !Task.isCancelled else { return }
             let container = StorageContainer(name: containerName)
             guard let metadata = try? await provider.fetchMetadata(for: object, in: container) else { return }
             guard token == self.loadToken else { return }
