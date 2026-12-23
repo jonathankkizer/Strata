@@ -51,7 +51,7 @@ struct AzureManagementClient: Sendable {
 
     init(
         tokenSource: any AzureTokenSource,
-        session: URLSession = .shared,
+        session: URLSession = .strataPrivate,
         baseURL: URL = URL(string: "https://management.azure.com")!
     ) {
         self.tokenSource = tokenSource

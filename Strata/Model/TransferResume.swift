@@ -91,8 +91,37 @@ final class UploadResumeState: @unchecked Sendable {
 final class DownloadResumeState: @unchecked Sendable {
     private let lock = NSLock()
     private var data: Data?
+    private var entityTag: String?
 
     init() {}
+
+    /// Which version of the object the partial download is of.
+    var etag: String? { lock.withLock { entityTag } }
+
+    /// Keeps `data` for the next attempt, along with the version it belongs to. When
+    /// the attempt that just stopped was itself a resume that had been handed a
+    /// different version, the partial file is already a mix and is dropped.
+    func record(_ data: Data?, from response: URLResponse?) {
+        guard let data else { return }
+        let http = response as? HTTPURLResponse
+        lock.withLock {
+            if let http, http.statusCode == 206, !Self.continues(http, etag: entityTag) {
+                self.data = nil
+                entityTag = nil
+                return
+            }
+            self.data = data
+            if let http { entityTag = http.value(forHTTPHeaderField: "ETag") }
+        }
+    }
+
+    /// Whether `response` carries on with the version `etag` names. A complete response
+    /// (200) stands on its own, and an error is for the caller to read.
+    static func continues(_ response: HTTPURLResponse, etag: String?) -> Bool {
+        guard response.statusCode == 206 else { return true }
+        guard let etag else { return false }
+        return response.value(forHTTPHeaderField: "ETag") == etag
+    }
 
     var resumeData: Data? {
         get { lock.withLock { data } }
@@ -116,7 +145,10 @@ struct FileFingerprint: Equatable, Sendable {
     /// between attempts would still look unchanged, and blocks of the old contents
     /// would be committed alongside the new.
     init?(_ url: URL) {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+        // The file a symlink leads to, since that's what gets read: `attributesOfItem`
+        // describes the link itself, whose size is the length of a path.
+        let path = url.resolvingSymlinksInPath().path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
               let size = attributes[.size] as? Int,
               let modified = attributes[.modificationDate] as? Date else { return nil }
         self.size = size

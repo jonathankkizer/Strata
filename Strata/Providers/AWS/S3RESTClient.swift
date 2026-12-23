@@ -48,7 +48,7 @@ struct S3RESTClient: Sendable {
     init(
         endpoint: S3Endpoint,
         credentialSource: any AWSCredentialSource,
-        session: URLSession = .shared,
+        session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
         retryPolicy: RetryPolicy = .standard
     ) {

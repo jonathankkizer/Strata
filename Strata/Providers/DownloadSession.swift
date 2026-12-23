@@ -35,7 +35,7 @@ final class DownloadSession: NSObject, @unchecked Sendable {
     private var resumeStates: [Int: DownloadResumeState] = [:]
 
     private lazy var session: URLSession = URLSession(
-        configuration: .default,
+        configuration: .strataPrivate,
         delegate: self,
         delegateQueue: nil
     )
@@ -57,13 +57,15 @@ final class DownloadSession: NSObject, @unchecked Sendable {
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws -> (URL, HTTPURLResponse) {
         let task: URLSessionDownloadTask
+        let resumedETag = resume?.resumeData == nil ? nil : resume?.etag
+        let isResumed = resume?.resumeData != nil
         if let data = resume?.resumeData {
             resume?.resumeData = nil
             task = session.downloadTask(withResumeData: data)
         } else {
             task = session.downloadTask(with: request)
         }
-        return try await withTaskCancellationHandler {
+        let (file, http) = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lock.lock()
                 continuations[task.taskIdentifier] = continuation
@@ -78,11 +80,19 @@ final class DownloadSession: NSObject, @unchecked Sendable {
             }
         } onCancel: {
             if let resume {
-                task.cancel { data in if let data { resume.resumeData = data } }
+                task.cancel { data in resume.record(data, from: task.response) }
             } else {
                 task.cancel()
             }
         }
+        // URLSession asks for the rest "if it's still the same object" (`If-Range`), but
+        // a service may ignore that — Azure doesn't document it — and answer with the
+        // rest of whatever is there now, which would be joined onto the old beginning.
+        if isResumed, !DownloadResumeState.continues(http, etag: resumedETag) {
+            try? FileManager.default.removeItem(at: file)
+            throw DownloadResumeRejected()
+        }
+        return (file, http)
     }
 
     /// Resumes a task's continuation exactly once. `didFinishDownloadingTo` and
@@ -145,7 +155,7 @@ extension DownloadSession: URLSessionDownloadDelegate {
             lock.lock()
             let state = resumeStates[task.taskIdentifier]
             lock.unlock()
-            state?.resumeData = data
+            state?.record(data, from: task.response)
         }
         finish(task.taskIdentifier, with: .failure(error))
     }

@@ -95,7 +95,7 @@ struct AzureBlobRESTClient: Sendable {
         endpoint: AzureStorageEndpoint,
         tokenSource: any AzureTokenSource,
         apiVersion: String = "2021-12-02",
-        session: URLSession = .shared,
+        session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
         retryPolicy: RetryPolicy = .standard
     ) {

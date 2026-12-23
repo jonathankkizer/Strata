@@ -128,6 +128,25 @@ struct DownloadLandingTests {
         #expect(!FileManager.default.fileExists(atPath: landing.stagedURL.path))
     }
 
+    /// Keys are case-sensitive and most Macs' disks aren't, so `Report.csv` and
+    /// `report.csv` are two objects headed for one file.
+    @Test("Names differing only in case don't overwrite each other")
+    func caseCollision() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var contents = Set<String>()
+        for name in ["Report.csv", "report.csv"] {
+            let landing = try DownloadLanding(for: folder.appendingPathComponent(name))
+            defer { landing.discard() }
+            try Data(name.utf8).write(to: landing.stagedURL)
+            _ = try landing.place(replacing: false, avoiding: [])
+        }
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            contents.insert(try String(contentsOf: file, encoding: .utf8))
+        }
+        #expect(contents == ["Report.csv", "report.csv"])
+    }
+
     @Test("A destination the user agreed to replace is replaced")
     func replaces() throws {
         let folder = try folder()

@@ -20,7 +20,7 @@ final class AzureBlobProvider: StorageProvider {
         endpoint: AzureStorageEndpoint,
         tokenSource: any AzureTokenSource,
         apiVersion: String = AzureBlobProvider.minimumBearerAPIVersion,
-        session: URLSession = .shared
+        session: URLSession = .strataPrivate
     ) {
         self.displayName = displayName
         self.endpoint = endpoint
