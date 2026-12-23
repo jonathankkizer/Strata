@@ -238,24 +238,32 @@ struct QuarantineTests {
 struct ImpatientCallerTests {
     @Test("A cancelled caller leaves at once; the refresh carries on for the others")
     func cancelledCaller() async throws {
+        // Held open by the test, not by a delay: on a busy machine any delay can run out
+        // before the cancelled caller has been scheduled.
         let runs = Runs()
         let provider = AWSCLICredentialProvider { _ in
             await runs.add()
-            try await Task.sleep(for: .milliseconds(600))
+            for _ in 0..<6000 where await !runs.mayFinish { try await Task.sleep(for: .milliseconds(5)) }
+            await runs.finish()
             return Data(#"{"Version":1,"AccessKeyId":"AKIA","SecretAccessKey":"s"}"#.utf8)
         }
-        let started = ContinuousClock.now
         let impatient = Task { try await provider.credentials() }
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<6000 where await runs.count == 0 { try await Task.sleep(for: .milliseconds(5)) }
         let patient = Task { try await provider.credentials() }
         impatient.cancel()
         await #expect(throws: CancellationError.self) { _ = try await impatient.value }
-        #expect(ContinuousClock.now - started < .milliseconds(500))
+        #expect(await !runs.finished, "the cancelled caller waited for the refresh")
+        await runs.release()
         #expect(try await patient.value.accessKeyID == "AKIA")
         #expect(await runs.count == 1)
     }
 
-    private actor Runs { var count = 0; func add() { count += 1 } }
+    private actor Runs {
+        var count = 0, mayFinish = false, finished = false
+        func add() { count += 1 }
+        func release() { mayFinish = true }
+        func finish() { finished = true }
+    }
 }
 
 // MARK: - Fixtures

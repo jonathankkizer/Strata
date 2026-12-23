@@ -128,7 +128,11 @@ struct AccountSwitchTests {
         browser.loadViewIfNeeded()
         browser.connect(account: ProviderAccount(kind: .s3, name: "slow"))
         browser.connect(account: ProviderAccount(kind: .s3, name: "fast"))
-        try? await Task.sleep(for: .milliseconds(700))
+        for _ in 0..<6000 where slow.answers == 0 || browser.sidebar.containers.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        // Long enough for the late answer to have been acted on, if it were going to be.
+        try? await Task.sleep(for: .milliseconds(200))
         #expect(browser.sidebar.containers.map(\.name) == ["fast-bucket"])
     }
 }
@@ -141,6 +145,9 @@ final class StoreProvider: StorageProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var heads = 0
     var headCount: Int { lock.withLock { heads } }
+    private var answered = 0
+    /// How many times it has been asked for its buckets and replied.
+    var answers: Int { lock.withLock { answered } }
 
     init(keys: Set<String>, containers: [String] = [], delay: Duration = .zero) {
         self.keys = keys
@@ -153,6 +160,7 @@ final class StoreProvider: StorageProvider, @unchecked Sendable {
 
     func listContainers() async throws -> [StorageContainer] {
         try? await Task.sleep(for: delay)
+        lock.withLock { answered += 1 }
         return names.map { StorageContainer(name: $0) }
     }
     func fetchMetadata(for object: StorageObject, in container: StorageContainer) async throws -> ObjectMetadata {

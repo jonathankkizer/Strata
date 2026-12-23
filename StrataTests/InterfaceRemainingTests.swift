@@ -11,7 +11,7 @@ struct InterfaceRemainingTests {
     private func folder(_ key: String) -> StorageObject { StorageObject(key: key, isPrefix: true) }
 
     private func settle(until condition: () -> Bool) async {
-        for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     private func connected(_ listings: [String: [StorageObject]], columns: Bool = false, _ body: @MainActor (BrowserSplitViewController) async -> Void) async {
