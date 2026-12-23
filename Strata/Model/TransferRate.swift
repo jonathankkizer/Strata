@@ -42,6 +42,6 @@ struct TransferRate {
         formatter.allowedUnits = [.hour, .minute, .second]
         formatter.maximumUnitCount = 1
         guard let left = formatter.string(from: seconds) else { return speed }
-        return "\(speed), about \(left) left"
+        return String(localized: "\(speed), about \(left) left")
     }
 }

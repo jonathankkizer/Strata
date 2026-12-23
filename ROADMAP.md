@@ -6,7 +6,7 @@ from the September 2026 review are tracked in [`TODO.md`](TODO.md).
 
 ## Where things stand
 
-Working today (Azure Blob Storage only):
+Working today, on Azure Blob Storage, Amazon S3 and services compatible with S3:
 
 - **Connect** by picking a storage account from a list (Azure Resource Manager),
   with a manual-entry fallback.
@@ -28,6 +28,14 @@ Working today (Azure Blob Storage only):
 - **Copy and paste that mean something**: ⌘C puts a file promise on the pasteboard
   (so ⌘V in the Finder downloads the blob) alongside its path and URL, and ⌘V here
   uploads files copied from the Finder.
+- **New Folder** (⇧⌘N) and **Rename** (Return). A rename is a copy, then a delete once
+  the copy is known to be good and the original hasn't changed.
+- **Copy between places**, by copy and paste, dragging, or File ▸ Copy to Other Pane:
+  on the service itself within an account, through this Mac between accounts.
+- **Two panes** (⌘\), each with its own account, history and view.
+- **Folder downloads**, including dragging a folder to the Finder.
+- **Temporary links** (Edit ▸ Copy Temporary Link) for one hour, day or week.
+- **Find** (⌘F) in the folder on screen.
 - **Go**: Back / Forward (⌘[ / ⌘]), Enclosing Folder (⌘↑), and Go to Folder… (⇧⌘G).
 - **Delete** (File ▸ Delete… ⌘⌫), for objects and whole folders. The confirmation
   expands a folder first so it can say how many objects will really go, and asks the
@@ -52,14 +60,14 @@ Working today (Azure Blob Storage only):
 
 ### Read / write operations
 These are the functional gaps; several Finder shortcuts are blocked on them.
-- **Rename** (Return) — implemented as copy + delete (blob storage has no native
-  rename). The delete half now exists.
 - **Metadata editing** — edit `x-ms-meta-*` and content type.
-- **Find / filter** (⌘F) — filter the current listing.
-- **Recursive folder download** — dragging a prefix out to the Finder is
-  deliberately not offered until this exists, rather than promising a directory the
-  app cannot produce.
-- **Undo** — nothing registers an undo action today. The skill's guidance is to
+- **Move** between places. Copying is there; a move would be a copy followed by a
+  delete, as Rename is, and needs a way to ask for it that nobody does by accident.
+- **Rename a folder in a Data Lake account.** Folders there are real directories, which
+  need the DFS endpoint's rename. Strata says so and refuses.
+- **Copies between accounts** go through this Mac, and leave custom metadata, tags and
+  tier behind. The confirmation says so.
+- **Undo** — only favorites register undo actions today. The skill's guidance is to
   prefer undo over a confirmation sheet, and delete deliberately does not follow it:
   there is nothing to undo *to* in object storage, so the sheet reports what the
   account will actually do instead of promising a reversal Strata cannot perform.
@@ -112,8 +120,7 @@ one arrives rather than being retrofitted around it. Done:
 Still to do:
 
 - ~~**Delete through the provider protocol.**~~ **Done** — `StorageProvider` has
-  `delete`, `listAllKeys` and `deletionRecovery`, implemented on both clouds. Rename
-  is still open.
+  `delete`, `listAllKeys` and `deletionRecovery`, implemented on both clouds.
 - **S3-specific inspector detail** — storage class transitions, restore state for
   Glacier objects.
 - ~~**Live verification.**~~ **Done** — `StrataTests/S3IntegrationTests.swift` runs

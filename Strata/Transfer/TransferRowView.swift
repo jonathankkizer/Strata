@@ -114,12 +114,12 @@ final class TransferRowView: NSView {
         destinationField.stringValue = item.destination
         icon.image = NSImage(
             systemSymbolName: item.direction == .upload ? "arrow.up.doc" : item.direction == .download ? "arrow.down.doc" : "doc.on.doc",
-            accessibilityDescription: item.direction.noun.capitalized
+            accessibilityDescription: item.direction.title
         )
         // Reads emit no storage event, so downloads carry no badge.
         if let event = item.predictedEvent {
             badgeLabel.stringValue = event.eventName
-            badgeLabel.setAccessibilityLabel("Event: \(event.eventName)")
+            badgeLabel.setAccessibilityLabel(String(localized: "Event: \(event.eventName)"))
             badgeBox.toolTip = event.summary
             badgeBox.isHidden = false
         } else {
@@ -134,40 +134,45 @@ final class TransferRowView: NSView {
         case .queued:
             progressBar.isHidden = false
             progressBar.doubleValue = 0
-            statusField.stringValue = "Waiting…"
+            statusField.stringValue = String(localized: "Waiting…")
             statusField.textColor = .secondaryLabelColor
-            configureAction(symbol: "stop.circle", tint: .secondaryLabelColor, enabled: true, tooltip: "Cancel")
+            configureAction(symbol: "stop.circle", tint: .secondaryLabelColor, enabled: true, tooltip: String(localized: "Cancel"))
         case .running:
             progressBar.isHidden = false
             progressBar.doubleValue = item.fractionCompleted
-            statusField.stringValue = "\(byteFormatter.string(fromByteCount: item.bytesTransferred)) of \(byteFormatter.string(fromByteCount: item.byteCount))"
-                + (item.rate.summary(remaining: item.byteCount - item.bytesTransferred).map { " \u{2014} \($0)" } ?? "")
+            let transferred = byteFormatter.string(fromByteCount: item.bytesTransferred)
+            let total = byteFormatter.string(fromByteCount: item.byteCount)
+            if let rate = item.rate.summary(remaining: item.byteCount - item.bytesTransferred) {
+                statusField.stringValue = String(localized: "\(transferred) of \(total) \u{2014} \(rate)")
+            } else {
+                statusField.stringValue = String(localized: "\(transferred) of \(total)")
+            }
             statusField.textColor = .secondaryLabelColor
-            configureAction(symbol: "stop.circle", tint: .secondaryLabelColor, enabled: true, tooltip: "Cancel")
+            configureAction(symbol: "stop.circle", tint: .secondaryLabelColor, enabled: true, tooltip: String(localized: "Cancel"))
         case .completed:
             progressBar.isHidden = true
-            statusField.stringValue = "Completed · \(byteFormatter.string(fromByteCount: item.byteCount))"
+            statusField.stringValue = String(localized: "Completed · \(byteFormatter.string(fromByteCount: item.byteCount))")
             statusField.textColor = .systemGreen
             if item.canRevealInFinder {
-                configureAction(symbol: "magnifyingglass.circle", tint: .controlAccentColor, enabled: true, tooltip: "Show in Finder")
+                configureAction(symbol: "magnifyingglass.circle", tint: .controlAccentColor, enabled: true, tooltip: String(localized: "Show in Finder"))
             } else {
                 configureAction(symbol: "checkmark.circle.fill", tint: .systemGreen, enabled: false, tooltip: nil)
             }
         case .cancelled:
             progressBar.isHidden = true
-            statusField.stringValue = "Cancelled"
+            statusField.stringValue = String(localized: "Cancelled")
             statusField.textColor = .secondaryLabelColor
-            configureAction(symbol: "arrow.clockwise.circle", tint: .controlAccentColor, enabled: true, tooltip: "Retry")
+            configureAction(symbol: "arrow.clockwise.circle", tint: .controlAccentColor, enabled: true, tooltip: String(localized: "Retry"))
         case .failed(let reason):
             progressBar.isHidden = true
-            statusField.stringValue = "Failed · \(reason)"
+            statusField.stringValue = String(localized: "Failed · \(reason)")
             // The line is short and truncates; the whole reason is a hover away.
             statusField.toolTip = reason
             statusField.textColor = .systemRed
-            configureAction(symbol: "arrow.clockwise.circle", tint: .controlAccentColor, enabled: true, tooltip: "Retry")
+            configureAction(symbol: "arrow.clockwise.circle", tint: .controlAccentColor, enabled: true, tooltip: String(localized: "Retry"))
         }
-        let verb = item.copier?.removesOriginal == true ? "Rename" : item.direction.noun.capitalized
-        setAccessibilityLabel("\(verb), \(item.fileName), \(statusField.stringValue)")
+        let verb = item.copier?.removesOriginal == true ? String(localized: "Rename") : item.direction.title
+        setAccessibilityLabel(String(localized: "\(verb), \(item.fileName), \(statusField.stringValue)"))
     }
 
     private func configureAction(symbol: String, tint: NSColor, enabled: Bool, tooltip: String?) {

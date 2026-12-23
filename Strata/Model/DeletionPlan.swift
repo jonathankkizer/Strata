@@ -43,19 +43,21 @@ struct DeletionPlan: Sendable, Equatable {
     /// The sheet's question. Named things are named; anything else is counted.
     var title: String {
         if let singleName {
-            return "Delete \u{201C}\(singleName)\u{201D}?"
+            return String(localized: "Delete \u{201C}\(singleName)\u{201D}?")
         }
         let total = selectedObjectCount + selectedFolderCount
-        return "Delete \(total) items?"
+        return String(localized: "Delete \(total) items?")
     }
 
     /// The line beneath it: what that actually amounts to, and how big.
     var detail: String {
         var parts: [String] = []
         if keys.isEmpty {
-            return "There is nothing inside to delete."
+            return String(localized: "There is nothing inside to delete.")
         }
-        parts.append("\(keys.count) \(keys.count == 1 ? "object" : "objects")")
+        parts.append(keys.count == 1
+            ? String(localized: "1 object")
+            : String(localized: "\(keys.count) objects"))
         if totalBytes > 0 {
             parts.append(ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file))
         }

@@ -356,11 +356,11 @@ final class BrowserContentViewController: NSViewController {
         pathBar.action = #selector(pathBarClicked(_:))
         pathBar.focusRingType = .none
         pathBar.font = .systemFont(ofSize: 11)
-        pathBar.setAccessibilityLabel("Path")
+        pathBar.setAccessibilityLabel(String(localized: "Path"))
         pathBar.translatesAutoresizingMaskIntoConstraints = false
 
         let menu = NSMenu()
-        let copyItem = NSMenuItem(title: "Copy Path", action: #selector(copyPathBarPath(_:)), keyEquivalent: "")
+        let copyItem = NSMenuItem(title: String(localized: "Copy Path"), action: #selector(copyPathBarPath(_:)), keyEquivalent: "")
         copyItem.target = self
         menu.addItem(copyItem)
         pathBar.menu = menu
@@ -385,7 +385,7 @@ final class BrowserContentViewController: NSViewController {
             pathBar.alphaValue = standing == .inactive ? 0.6 : 1
             view.setAccessibilityElement(standing != .alone)
             view.setAccessibilityRole(.group)
-            view.setAccessibilityLabel(standing == .active ? "Active pane" : "Other pane")
+            view.setAccessibilityLabel(standing == .active ? String(localized: "Active pane") : String(localized: "Other pane"))
             updatePathBar(for: location)
         }
     }

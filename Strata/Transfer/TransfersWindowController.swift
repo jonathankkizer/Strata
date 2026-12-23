@@ -16,7 +16,7 @@ final class TransfersWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: true
         )
-        window.title = "Transfers"
+        window.title = String(localized: "Transfers")
         window.minSize = NSSize(width: 340, height: 200)
         // A utility list, not a document: it shouldn't join the browser's tabs.
         window.tabbingMode = .disallowed

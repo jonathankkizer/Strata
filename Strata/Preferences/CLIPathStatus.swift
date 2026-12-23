@@ -10,10 +10,11 @@ struct CLIPathStatus: Equatable {
     init(typed: String?, found: String?) {
         let wanted = typed.map { ($0 as NSString).expandingTildeInPath }
         if let wanted, wanted != found {
-            text = "There\u{2019}s no program at that path. " + (found.map { "Using \($0) instead." } ?? "Strata can\u{2019}t find one elsewhere either.")
+            text = found.map { String(localized: "There\u{2019}s no program at that path. Using \($0) instead.") }
+                ?? String(localized: "There\u{2019}s no program at that path. Strata can\u{2019}t find one elsewhere either.")
             isProblem = true
         } else {
-            text = found.map { "Using \($0)" } ?? "Not found"
+            text = found.map { String(localized: "Using \($0)") } ?? String(localized: "Not found")
             isProblem = found == nil
         }
     }

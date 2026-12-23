@@ -18,24 +18,24 @@ final class S3ServiceFormView: NSView, NSTextFieldDelegate {
         self.taken = taken
         super.init(frame: .zero)
         nameField.placeholderString = "NAS"
-        endpointField.placeholderString = "https://s3.example.com or localhost:9000"
+        endpointField.placeholderString = String(localized: "https://s3.example.com or localhost:9000")
         regionField.placeholderString = "us-east-1"
         profilePopUp.addItems(withTitles: profiles)
         for field in [nameField, endpointField, regionField] {
             field.delegate = self
             field.widthAnchor.constraint(equalToConstant: 300).isActive = true
         }
-        nameField.setAccessibilityLabel("Name")
-        endpointField.setAccessibilityLabel("Endpoint")
-        regionField.setAccessibilityLabel("Region")
-        profilePopUp.setAccessibilityLabel("AWS profile")
+        nameField.setAccessibilityLabel(String(localized: "Name"))
+        endpointField.setAccessibilityLabel(String(localized: "Endpoint"))
+        regionField.setAccessibilityLabel(String(localized: "Region"))
+        profilePopUp.setAccessibilityLabel(String(localized: "AWS profile"))
 
         func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
         let grid = NSGridView(views: [
-            [label("Name:"), nameField],
-            [label("Endpoint:"), endpointField],
-            [label("Profile:"), profilePopUp],
-            [label("Region:"), regionField],
+            [label(String(localized: "Name:")), nameField],
+            [label(String(localized: "Endpoint:")), endpointField],
+            [label(String(localized: "Profile:")), profilePopUp],
+            [label(String(localized: "Region:")), regionField],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowAlignment = .firstBaseline
@@ -81,25 +81,25 @@ final class S3ServiceFormView: NSView, NSTextFieldDelegate {
     /// What's wrong, once there's something to be wrong; until then, what's wanted.
     var hintText: String {
         if profilePopUp.numberOfItems == 0 {
-            return "The service\u{2019}s keys go in an AWS profile, and there aren\u{2019}t any yet. Run \u{201C}aws configure --profile \u{2026}\u{201D} in Terminal, enter the keys, then come back."
+            return String(localized: "The service\u{2019}s keys go in an AWS profile, and there aren\u{2019}t any yet. Run \u{201C}aws configure --profile \u{2026}\u{201D} in Terminal, enter the keys, then come back.")
         }
         let address = endpointField.stringValue.trimmingCharacters(in: .whitespaces)
         if !address.isEmpty {
             do {
                 _ = try S3Service.endpoint(from: address)
             } catch .insecure {
-                return "Use https for a service that isn\u{2019}t on this network. Over http, anyone on the way could read your files."
+                return String(localized: "Use https for a service that isn\u{2019}t on this network. Over http, anyone on the way could read your files.")
             } catch {
-                return "That isn\u{2019}t an address Strata can use. Enter only where the service is, without a bucket."
+                return String(localized: "That isn\u{2019}t an address Strata can use. Enter only where the service is, without a bucket.")
             }
         }
         let region = regionField.stringValue.trimmingCharacters(in: .whitespaces)
         if !region.isEmpty, !S3Endpoint.isValidRegion(region) {
-            return "Regions are lowercase letters, numbers and hyphens."
+            return String(localized: "Regions are lowercase letters, numbers and hyphens.")
         }
         if taken.contains(nameField.stringValue.trimmingCharacters(in: .whitespaces)) {
-            return "This replaces the service already saved under that name."
+            return String(localized: "This replaces the service already saved under that name.")
         }
-        return "For MinIO, Cloudflare R2, Backblaze B2, a NAS and anything else that speaks S3. The keys stay in ~/.aws/credentials."
+        return String(localized: "For MinIO, Cloudflare R2, Backblaze B2, a NAS and anything else that speaks S3. The keys stay in ~/.aws/credentials.")
     }
 }

@@ -16,7 +16,7 @@ enum ProviderKind: String, Sendable, CaseIterable, Codable {
         switch self {
         case .s3: return "Amazon S3"
         case .azureBlob: return "Azure Blob Storage"
-        case .s3Compatible: return "S3-Compatible Storage"
+        case .s3Compatible: return String(localized: "S3-Compatible Storage")
         }
     }
 

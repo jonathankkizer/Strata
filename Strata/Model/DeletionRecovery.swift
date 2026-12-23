@@ -37,15 +37,19 @@ enum DeletionRecovery: Sendable, Equatable {
     var summary: String {
         switch self {
         case .permanent:
-            return "This can\u{2019}t be undone."
+            return String(localized: "This can\u{2019}t be undone.")
         case .retained(let days):
-            return "Soft delete is on: recoverable for \(days) \(days == 1 ? "day" : "days")."
+            return days == 1
+                ? String(localized: "Soft delete is on: recoverable for 1 day.")
+                : String(localized: "Soft delete is on: recoverable for \(days) days.")
         case .versioned:
-            return "Versioning is on: the previous version is kept."
+            return String(localized: "Versioning is on: the previous version is kept.")
         case .versionedAndRetained(let days):
-            return "Versioning and soft delete are on: recoverable for \(days) \(days == 1 ? "day" : "days")."
+            return days == 1
+                ? String(localized: "Versioning and soft delete are on: recoverable for 1 day.")
+                : String(localized: "Versioning and soft delete are on: recoverable for \(days) days.")
         case .unknown:
-            return "Strata couldn\u{2019}t read this account\u{2019}s retention policy. Assume this can\u{2019}t be undone."
+            return String(localized: "Strata couldn\u{2019}t read this account\u{2019}s retention policy. Assume this can\u{2019}t be undone.")
         }
     }
 

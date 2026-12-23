@@ -41,7 +41,7 @@ struct ProviderAccount: Sendable, Hashable, Codable, Identifiable {
 
     /// Disambiguated, for lists that can span providers — the Welcome window's saved
     /// places, the Go menu.
-    var qualifiedName: String { "\(name) — \(kind.displayName)" }
+    var qualifiedName: String { String(localized: "\(name) — \(kind.displayName)") }
 
     var isEmpty: Bool { name.isEmpty }
 }

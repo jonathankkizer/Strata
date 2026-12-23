@@ -16,8 +16,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     static func makeBrowseModeControl() -> NSSegmentedControl {
         NSSegmentedControl(
             images: [
-                NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "List") ?? NSImage(),
-                NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Columns") ?? NSImage(),
+                NSImage(systemSymbolName: "list.bullet", accessibilityDescription: String(localized: "List")) ?? NSImage(),
+                NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: String(localized: "Columns")) ?? NSImage(),
             ],
             trackingMode: .selectOne,
             target: nil,
@@ -130,7 +130,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         browseModeControl.target = self
         browseModeControl.action = #selector(switchBrowseMode(_:))
-        inspector.view.setAccessibilityLabel("Inspector")
+        inspector.view.setAccessibilityLabel(String(localized: "Inspector"))
         // Restore the last-used browse layout (List/Columns) from the previous launch.
         setBrowseMode(BrowseMode(rawValue: StrataDefaults.browseMode) ?? .list)
 
@@ -238,9 +238,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "Upload"
+        panel.prompt = String(localized: "Upload")
         let destination = location.prefix.isEmpty ? location.container : "\(location.container)/\(location.prefix)"
-        panel.message = "Choose files or folders to upload to \(destination)"
+        panel.message = String(localized: "Choose files or folders to upload to \(destination)")
 
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, !panel.urls.isEmpty else { return }
@@ -285,7 +285,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(NSSplitViewController.toggleSidebar(_:)):
             if let menuItem = item as? NSMenuItem {
                 let collapsed = splitViewItems.first?.isCollapsed ?? false
-                menuItem.title = collapsed ? "Show Sidebar" : "Hide Sidebar"
+                menuItem.title = collapsed ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar")
             }
             return true
         case #selector(refreshListing(_:)):
@@ -308,14 +308,14 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             // Folders have no address of their own.
             return !content.downloadableSelection.isEmpty
         case #selector(toggleSecondPane(_:)):
-            (item as? NSMenuItem)?.title = panes.count > 1 ? "Show One Pane" : "Show Two Panes"
+            (item as? NSMenuItem)?.title = panes.count > 1 ? String(localized: "Show One Pane") : String(localized: "Show Two Panes")
             return true
         case #selector(switchPane(_:)):
             return otherPane != nil
         case #selector(copyToOtherPane(_:)):
             return provider != nil && !content.selection.isEmpty && otherPane?.provider != nil && otherPane?.content.location != nil
         case #selector(togglePathBar(_:)):
-            (item as? NSMenuItem)?.title = content.showsPathBar ? "Hide Path Bar" : "Show Path Bar"
+            (item as? NSMenuItem)?.title = content.showsPathBar ? String(localized: "Hide Path Bar") : String(localized: "Show Path Bar")
             return true
         case #selector(downloadSelection(_:)), #selector(downloadSelectionTo(_:)):
             return provider != nil && !content.selection.isEmpty
@@ -325,14 +325,14 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return provider != nil && !content.selection.isEmpty && !isEditingText
         case #selector(toggleQuickLook(_:)):
             if let menuItem = item as? NSMenuItem {
-                menuItem.title = quickLook.isPreviewing ? "Close Quick Look" : "Quick Look"
+                menuItem.title = quickLook.isPreviewing ? String(localized: "Close Quick Look") : String(localized: "Quick Look")
             }
             // Closing only needs the panel to be open; opening needs a blob selected.
             return quickLook.isPreviewing || (provider != nil && !content.downloadableSelection.isEmpty)
         case #selector(toggleObjectInspector(_:)):
             if let menuItem = item as? NSMenuItem {
                 let collapsed = (splitViewItems.last?.isCollapsed ?? true)
-                menuItem.title = collapsed ? "Show Inspector" : "Hide Inspector"
+                menuItem.title = collapsed ? String(localized: "Show Inspector") : String(localized: "Hide Inspector")
             }
             return true
         case #selector(connectStorageAccount(_:)):
@@ -378,12 +378,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         dockFiles = []
         let alert = NSAlert()
         alert.messageText = urls.count == 1
-            ? "Upload \u{201C}\(urls[0].lastPathComponent)\u{201D} to \u{201C}\(location.segments.last ?? location.container)\u{201D}?"
-            : "Upload \(urls.count) items to \u{201C}\(location.segments.last ?? location.container)\u{201D}?"
-        alert.informativeText = "They\u{2019}ll go to \(location.path) in \(provider.account.name)."
-        if urls.count == 1 { alert.informativeText = "It\u{2019}ll go to \(location.path) in \(provider.account.name)." }
-        alert.addButton(withTitle: "Upload")
-        alert.addButton(withTitle: "Cancel")
+            ? String(localized: "Upload \u{201C}\(urls[0].lastPathComponent)\u{201D} to \u{201C}\(location.segments.last ?? location.container)\u{201D}?")
+            : String(localized: "Upload \(urls.count) items to \u{201C}\(location.segments.last ?? location.container)\u{201D}?")
+        alert.informativeText = String(localized: "They\u{2019}ll go to \(location.path) in \(provider.account.name).")
+        if urls.count == 1 { alert.informativeText = String(localized: "It\u{2019}ll go to \(location.path) in \(provider.account.name).") }
+        alert.addButton(withTitle: String(localized: "Upload"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             self?.startUpload(sources: urls, to: location, provider: provider)
@@ -435,11 +435,11 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         guard let window = view.window else { return count > 0 }
         let alert = NSAlert()
         alert.messageText = count == 0
-            ? "There\u{2019}s nothing here to upload."
-            : skipped.count == 1 ? "One item won\u{2019}t be uploaded." : "\(skipped.count) items won\u{2019}t be uploaded."
+            ? String(localized: "There\u{2019}s nothing here to upload.")
+            : skipped.count == 1 ? String(localized: "One item won\u{2019}t be uploaded.") : String(localized: "\(skipped.count) items won\u{2019}t be uploaded.")
         alert.informativeText = skipped.explanation
-        if count > 0 { alert.addButton(withTitle: "Upload the Rest") }
-        alert.addButton(withTitle: count > 0 ? "Cancel" : "OK")
+        if count > 0 { alert.addButton(withTitle: String(localized: "Upload the Rest")) }
+        alert.addButton(withTitle: count > 0 ? String(localized: "Cancel") : String(localized: "OK"))
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn && count > 0
     }
 
@@ -453,26 +453,30 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     ) async -> UploadCollisions.Resolution? {
         guard let window = view.window else { return nil }
         let folder = location.segments.last ?? location.container
-        let verb = copying ? "copying" : "uploading"
         let alert = NSAlert()
         alert.alertStyle = .warning
         if existing.count == 1, let key = existing.first {
-            alert.messageText = "\u{201C}\(lastComponent(key))\u{201D} already exists in \u{201C}\(folder)\u{201D}."
-            alert.informativeText = "Do you want to replace it with the one you\u{2019}re \(verb)?"
+            alert.messageText = String(localized: "\u{201C}\(lastComponent(key))\u{201D} already exists in \u{201C}\(folder)\u{201D}.")
+            alert.informativeText = copying
+                ? String(localized: "Do you want to replace it with the one you\u{2019}re copying?")
+                : String(localized: "Do you want to replace it with the one you\u{2019}re uploading?")
         } else {
-            alert.messageText = "\(existing.count) of these \(planned.count) items already exist in \u{201C}\(folder)\u{201D}."
+            alert.messageText = String(localized: "\(existing.count) of these \(planned.count) items already exist in \u{201C}\(folder)\u{201D}.")
             let names = existing.sorted().prefix(5).map { "\u{2022} " + String($0.dropFirst(location.prefix.count)) }
-            let more = existing.count > names.count ? "\n\u{2026}and \(existing.count - names.count) more" : ""
-            alert.informativeText = "Do you want to replace them with the ones you\u{2019}re \(verb)?\n\n" + names.joined(separator: "\n") + more
+            let more = existing.count > names.count ? "\n" + String(localized: "\u{2026}and \(existing.count - names.count) more") : ""
+            let question = copying
+                ? String(localized: "Do you want to replace them with the ones you\u{2019}re copying?")
+                : String(localized: "Do you want to replace them with the ones you\u{2019}re uploading?")
+            alert.informativeText = question + "\n\n" + names.joined(separator: "\n") + more
         }
         var answers: [UploadCollisions.Resolution?] = [.keepBoth, .replace]
-        alert.addButton(withTitle: "Keep Both")
-        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        alert.addButton(withTitle: String(localized: "Keep Both"))
+        alert.addButton(withTitle: String(localized: "Replace")).hasDestructiveAction = true
         if planned.count > existing.count {
-            alert.addButton(withTitle: "Skip")
+            alert.addButton(withTitle: String(localized: "Skip"))
             answers.append(.skip)
         }
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
         answers.append(nil)
         let response = await alert.beginSheetModal(for: window)
         let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
@@ -485,13 +489,13 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // The differentiator, surfaced at the moment of action: show exactly which
         // event each upload will emit before the user commits.
         let alert = NSAlert()
-        alert.messageText = planned.count == 1 ? "Upload “\(lastComponent(planned[0].key))”?" : "Upload \(planned.count) files?"
-        let destination = location.prefix.isEmpty ? "\(location.container) (root)" : "\(location.container)/\(location.prefix)"
-        var lines = planned.prefix(8).map { "• \(lastComponent($0.key)) — \($0.plan.predictedEventSummary)" }
-        if planned.count > 8 { lines.append("…and \(planned.count - 8) more") }
-        alert.informativeText = "Destination: \(destination)\n\n" + lines.joined(separator: "\n")
-        alert.addButton(withTitle: "Upload")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = planned.count == 1 ? String(localized: "Upload “\(lastComponent(planned[0].key))”?") : String(localized: "Upload \(planned.count) files?")
+        let destination = location.prefix.isEmpty ? String(localized: "\(location.container) (root)") : "\(location.container)/\(location.prefix)"
+        var lines = planned.prefix(8).map { String(localized: "• \(lastComponent($0.key)) — \($0.plan.predictedEventSummary)") }
+        if planned.count > 8 { lines.append(String(localized: "…and \(planned.count - 8) more")) }
+        alert.informativeText = String(localized: "Destination: \(destination)") + "\n\n" + lines.joined(separator: "\n")
+        alert.addButton(withTitle: String(localized: "Upload"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
 
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
@@ -582,15 +586,15 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = failures.count == 1
-            ? "One object couldn\u{2019}t be deleted."
-            : "\(failures.count) objects couldn\u{2019}t be deleted."
+            ? String(localized: "One object couldn\u{2019}t be deleted.")
+            : String(localized: "\(failures.count) objects couldn\u{2019}t be deleted.")
         // Name the keys rather than only counting them: which ones survived is the
         // thing the user has to act on. Capped, because a listing of hundreds in an
         // alert helps nobody.
-        let named = failures.prefix(5).map { "\($0.key) — \($0.message)" }
-        let more = failures.count > named.count ? "\n\u{2026}and \(failures.count - named.count) more." : ""
+        let named = failures.prefix(5).map { String(localized: "\($0.key) — \($0.message)") }
+        let more = failures.count > named.count ? "\n" + String(localized: "\u{2026}and \(failures.count - named.count) more.") : ""
         alert.informativeText = named.joined(separator: "\n") + more
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "OK"))
         if let window = view.window {
             alert.beginSheetModal(for: window)
         } else {
@@ -626,7 +630,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         panel.directoryURL = StrataDefaults.downloadDirectory
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
-        panel.message = "Download from \(container.name)"
+        panel.message = String(localized: "Download from \(container.name)")
         // NSSavePanel handles the overwrite confirmation itself.
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
@@ -641,10 +645,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = "Download"
+        panel.prompt = String(localized: "Download")
         panel.message = objects.count == 1
-            ? "Choose where to download \u{201C}\(CopyPlanning.name(of: objects[0].key))\u{201D}"
-            : "Choose where to download \(objects.count) items"
+            ? String(localized: "Choose where to download \u{201C}\(CopyPlanning.name(of: objects[0].key))\u{201D}")
+            : String(localized: "Choose where to download \(objects.count) items")
         panel.directoryURL = StrataDefaults.downloadDirectory
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let directory = panel.url else { return }
@@ -684,14 +688,14 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         let manager = FileManager.default
         // Made before the listing, so nothing else takes the name while that's on its way.
         try? manager.createDirectory(at: url, withIntermediateDirectories: false)
-        content.showNotice("Reading \u{201C}\(name)\u{201D}\u{2026}")
+        content.showNotice(String(localized: "Reading \u{201C}\(name)\u{201D}\u{2026}"))
         Task { @MainActor in
             defer { content.showNotice(nil) }
             do {
                 try await FolderDownload.start(folder, in: container, provider: provider, to: url)
             } catch {
                 if (try? manager.contentsOfDirectory(atPath: url.path))?.isEmpty == true { try? manager.removeItem(at: url) }
-                await self.explain("\u{201C}\(name)\u{201D} couldn\u{2019}t be downloaded.", StorageErrorText.message(for: error, kind: provider.kind).full)
+                await self.explain(String(localized: "\u{201C}\(name)\u{201D} couldn\u{2019}t be downloaded."), StorageErrorText.message(for: error, kind: provider.kind).full)
             }
         }
     }
@@ -755,7 +759,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         }
         window.title = location.segments.last ?? location.container
         let path = ([location.container] + location.segments).joined(separator: "/")
-        window.subtitle = account.map { "\($0.name) — \(path)" } ?? path
+        window.subtitle = account.map { String(localized: "\($0.name) — \(path)") } ?? path
     }
 
     // MARK: - Copying names and addresses
@@ -988,7 +992,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // URL, so a malformed one must never reach the endpoint (see
         // `AzureStorageEndpoint.isValidAccountName`).
         if account.kind == .azureBlob, !AzureStorageEndpoint.isValidAccountName(account.name) {
-            content.showMessage("“\(account.name)” isn’t a valid storage account name.\n\nAccount names are 3–24 lowercase letters and numbers.")
+            content.showMessage(String(localized: "“\(account.name)” isn’t a valid storage account name.\n\nAccount names are 3–24 lowercase letters and numbers."))
             return
         }
         let provider = makeProvider(account)
@@ -1001,7 +1005,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // Locations from a previous account are meaningless in this one.
         pane.history.reset()
         content.reset(for: provider)
-        content.showMessage("Loading \(account.kind.containerNoun)s from \(account.name)…")
+        content.showMessage(account.kind == .azureBlob
+            ? String(localized: "Loading containers from \(account.name)…")
+            : String(localized: "Loading buckets from \(account.name)…"))
         if isActive {
             sidebar.currentAccount = account
             sidebar.setContainers([])
@@ -1026,13 +1032,15 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                     self.open(container, in: pane)
                     if pane === self.activePane { self.sidebar.show(selected: container) }
                 } else {
-                    content.showMessage("No \(account.kind.containerNoun)s in “\(account.name)”.")
+                    content.showMessage(account.kind == .azureBlob
+                        ? String(localized: "No containers in “\(account.name)”.")
+                        : String(localized: "No buckets in “\(account.name)”."))
                 }
             } catch {
                 guard token == pane.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
                 content.showMessage(
-                    "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)",
+                    String(localized: "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)"),
                     canTryAgain: true
                 )
             }

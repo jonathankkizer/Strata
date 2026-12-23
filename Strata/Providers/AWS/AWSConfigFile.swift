@@ -20,10 +20,10 @@ struct AWSProfile: Sendable, Hashable, Identifiable {
     var summary: String {
         var parts: [String] = []
         if isSSO { parts.append("IAM Identity Center") }
-        if assumesRole { parts.append("assumes a role") }
+        if assumesRole { parts.append(String(localized: "assumes a role")) }
         if let host = endpointURL?.host { parts.append(host) }
         if let region { parts.append(region) }
-        return parts.isEmpty ? "Access keys" : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "Access keys") : parts.joined(separator: " · ")
     }
 }
 

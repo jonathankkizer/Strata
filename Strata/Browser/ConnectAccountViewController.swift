@@ -47,13 +47,13 @@ final class ConnectAccountViewController: NSViewController {
 
     // Bottom buttons
     /// Adds an S3-compatible service, which nothing can list.
-    private let addServiceButton = NSButton(title: "Add Service\u{2026}", target: nil, action: nil)
+    private let addServiceButton = NSButton(title: String(localized: "Add Service\u{2026}"), target: nil, action: nil)
     private var serviceForm: S3ServiceFormView?
     private let services: S3ServiceStore
     private let profileNames: () -> [String]
 
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let connectButton = NSButton(title: "Connect", target: nil, action: nil)
+    private let cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
+    private let connectButton = NSButton(title: String(localized: "Connect"), target: nil, action: nil)
 
     // MARK: - Data
 
@@ -100,11 +100,11 @@ final class ConnectAccountViewController: NSViewController {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 420))
 
         // Title
-        let titleLabel = NSTextField(labelWithString: "Connect to Storage")
+        let titleLabel = NSTextField(labelWithString: String(localized: "Connect to Storage"))
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let subtitleLabel = NSTextField(labelWithString: "Choose an account from a provider you\u{2019}re already signed in to.")
+        let subtitleLabel = NSTextField(labelWithString: String(localized: "Choose an account from a provider you\u{2019}re already signed in to."))
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -117,7 +117,7 @@ final class ConnectAccountViewController: NSViewController {
         providerControl.selectedSegment = Self.orderedKinds.firstIndex(of: selectedKind) ?? 0
         providerControl.target = self
         providerControl.action = #selector(providerChanged)
-        providerControl.setAccessibilityLabel("Storage provider")
+        providerControl.setAccessibilityLabel(String(localized: "Storage provider"))
         providerControl.translatesAutoresizingMaskIntoConstraints = false
 
         let headerSep = NSBox()
@@ -128,14 +128,14 @@ final class ConnectAccountViewController: NSViewController {
         bodyContainer.translatesAutoresizingMaskIntoConstraints = false
 
         // Manual entry field
-        manualField.placeholderString = "or enter an account name…"
+        manualField.placeholderString = String(localized: "or enter an account name…")
         manualField.font = .systemFont(ofSize: 12)
         manualField.translatesAutoresizingMaskIntoConstraints = false
         manualField.target = self
         // Return only: a field with an action swallows the key, so the default button
         // never saw it.
         manualField.action = #selector(manualFieldSubmitted)
-        manualField.setAccessibilityLabel("Account name")
+        manualField.setAccessibilityLabel(String(localized: "Account name"))
         (manualField.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         NotificationCenter.default.addObserver(self,
             selector: #selector(manualFieldChanged),
@@ -265,7 +265,7 @@ final class ConnectAccountViewController: NSViewController {
     }
 
     private func buildListState() {
-        searchField.placeholderString = "Filter accounts…"
+        searchField.placeholderString = String(localized: "Filter accounts…")
         searchField.translatesAutoresizingMaskIntoConstraints = false
         (searchField.cell as? NSSearchFieldCell)?.sendsSearchStringImmediately = true
         searchField.target = self
@@ -289,7 +289,7 @@ final class ConnectAccountViewController: NSViewController {
         tableView.intercellSpacing = NSSize(width: 0, height: 0)
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked)
-        tableView.setAccessibilityLabel("Accounts")
+        tableView.setAccessibilityLabel(String(localized: "Accounts"))
         let menu = NSMenu()
         menu.delegate = self
         tableView.menu = menu
@@ -334,7 +334,7 @@ final class ConnectAccountViewController: NSViewController {
 
         // The message often says to fix something in Terminal and try again; this is
         // the "again", without switching providers back and forth to get it.
-        let tryAgain = NSButton(title: "Try Again", target: self, action: #selector(tryAgain(_:)))
+        let tryAgain = NSButton(title: String(localized: "Try Again"), target: self, action: #selector(tryAgain(_:)))
         tryAgain.bezelStyle = .rounded
         tryAgain.controlSize = .small
         fallbackStack.addArrangedSubview(tryAgain)
@@ -469,24 +469,24 @@ final class ConnectAccountViewController: NSViewController {
 
     private static func loadingMessage(for kind: ProviderKind) -> String {
         switch kind {
-        case .azureBlob: return "Finding your storage accounts…"
-        case .s3, .s3Compatible: return "Reading your AWS profiles…"
+        case .azureBlob: return String(localized: "Finding your storage accounts…")
+        case .s3, .s3Compatible: return String(localized: "Reading your AWS profiles…")
         }
     }
 
     private static func manualEntryPlaceholder(for kind: ProviderKind) -> String {
         switch kind {
-        case .azureBlob: return "or enter an account name…"
-        case .s3, .s3Compatible: return "or enter a profile name…"
+        case .azureBlob: return String(localized: "or enter an account name…")
+        case .s3, .s3Compatible: return String(localized: "or enter a profile name…")
         }
     }
 
     private static func emptyMessage(for kind: ProviderKind) -> String {
         switch kind {
         case .azureBlob:
-            return "No storage accounts found under your Azure sign-in."
+            return String(localized: "No storage accounts found under your Azure sign-in.")
         case .s3, .s3Compatible:
-            return "No AWS profiles found in ~/.aws. Run \u{2018}aws configure\u{2019} (or \u{2018}aws sso login\u{2019}) and try again."
+            return String(localized: "No AWS profiles found in ~/.aws. Run \u{2018}aws configure\u{2019} (or \u{2018}aws sso login\u{2019}) and try again.")
         }
     }
 
@@ -496,15 +496,15 @@ final class ConnectAccountViewController: NSViewController {
     private func fallbackMessage(for error: Error, kind: ProviderKind) -> String {
         switch error {
         case AzureManagementError.managementForbidden:
-            return "Your sign-in can\u{2019}t list storage accounts, which needs Reader access to the subscription. You can still enter a name below."
+            return String(localized: "Your sign-in can\u{2019}t list storage accounts, which needs Reader access to the subscription. You can still enter a name below.")
         case AzureManagementError.unauthorized:
-            return "Azure didn\u{2019}t accept this sign-in. Run \u{201C}az login\u{201D} in Terminal, then try again."
+            return String(localized: "Azure didn\u{2019}t accept this sign-in. Run \u{201C}az login\u{201D} in Terminal, then try again.")
         case let error as AzureCLIError:
             return StorageErrorText.message(for: error, kind: kind).full
         case let error as AWSCLIError:
             return StorageErrorText.message(for: error, kind: kind).full
         default:
-            return "Couldn\u{2019}t list accounts. You can still enter a name below.\n\n\(StorageErrorText.summary(for: error, kind: kind))"
+            return String(localized: "Couldn\u{2019}t list accounts. You can still enter a name below.\n\n\(StorageErrorText.summary(for: error, kind: kind))")
         }
     }
 
@@ -551,7 +551,7 @@ final class ConnectAccountViewController: NSViewController {
     private func updateConnectEnabled() {
         let typed = manualField.stringValue.trimmingCharacters(in: .whitespaces)
         manualHint.stringValue = typed.isEmpty || manualEntryName() != nil
-            ? " " : "Account names are 3\u{2013}24 lowercase letters and numbers."
+            ? " " : String(localized: "Account names are 3\u{2013}24 lowercase letters and numbers.")
         switch state {
         case .loading:
             connectButton.isEnabled = false
@@ -675,7 +675,7 @@ extension ConnectAccountViewController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard selectedKind == .s3Compatible, tableView.clickedRow >= 0 else { return }
-        menu.addItem(withTitle: "Forget Service", action: #selector(removeService(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "Forget Service"), action: #selector(removeService(_:)), keyEquivalent: "").target = self
     }
 }
 
@@ -687,7 +687,7 @@ private final class AccountRowView: NSTableCellView {
     private let nameLabel = NSTextField(labelWithString: "")
     private let secondaryLabel = NSTextField(labelWithString: "")
     private let badgeBox = NSView()
-    private let badgeLabel = NSTextField(labelWithString: "Data Lake")
+    private let badgeLabel = NSTextField(labelWithString: String(localized: "Data Lake"))
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

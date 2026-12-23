@@ -79,8 +79,8 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     private let outlineView = SidebarOutlineView()
     private let scrollView = NSScrollView()
 
-    private let favoritesGroup = SidebarGroup(kind: .favorites, title: "Favorites", children: [])
-    private let containersGroup = SidebarGroup(kind: .containers, title: "Containers", children: [])
+    private let favoritesGroup = SidebarGroup(kind: .favorites, title: String(localized: "Favorites"), children: [])
+    private let containersGroup = SidebarGroup(kind: .containers, title: String(localized: "Containers"), children: [])
     /// Only the groups currently shown. The Favorites group is omitted when empty
     /// rather than left as a dead header.
     private var groups: [SidebarGroup] = []
@@ -101,7 +101,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.focusRingType = .none
-        outlineView.setAccessibilityLabel("Places")
+        outlineView.setAccessibilityLabel(String(localized: "Places"))
         outlineView.onReturn = { [weak self] in self?.beginRenamingSelectedFavorite() }
         outlineView.menu = NSMenu()
         outlineView.menu?.delegate = self
@@ -178,8 +178,9 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         containersGroup.children = containers.map(SidebarContainerNode.init)
         // Calling an S3 user's buckets "containers" is the kind of small wrongness that
         // makes an app feel like it was built for somebody else.
-        let noun = currentAccount?.kind.containerNoun ?? "container"
-        containersGroup.title = noun.capitalized + "s"
+        containersGroup.title = (currentAccount?.kind ?? .azureBlob) == .azureBlob
+            ? String(localized: "Containers")
+            : String(localized: "Buckets")
         rebuildGroups()
     }
 
@@ -471,10 +472,10 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         let commands: [(String, Selector)]
         switch outlineView.item(atRow: row) {
         case is SidebarFavoriteNode:
-            commands = [("Rename", #selector(renameClickedFavorite(_:))), ("Remove from Sidebar", #selector(removeClickedFavorite(_:)))]
+            commands = [(String(localized: "Rename"), #selector(renameClickedFavorite(_:))), (String(localized: "Remove from Sidebar"), #selector(removeClickedFavorite(_:)))]
         case let node as SidebarContainerNode:
             guard let place = place(for: node), !FavoritesStore.shared.contains(account: place.account, location: place.location) else { return [] }
-            commands = [("Add to Sidebar", #selector(addClickedContainer(_:)))]
+            commands = [(String(localized: "Add to Sidebar"), #selector(addClickedContainer(_:)))]
         default:
             return []
         }
@@ -579,13 +580,13 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
             cell.imageView?.image = BlobIcon.folder
             cell.imageView?.contentTintColor = nil
         }
-        cell.toolTip = "\(favorite.account.qualifiedName) \u{2014} \(favorite.location.path)"
+        cell.toolTip = String(localized: "\(favorite.account.qualifiedName) \u{2014} \(favorite.location.path)")
         return cell
     }
 
     /// "Bucket" on S3, "Container" on Azure.
     private func containerNoun(_ account: ProviderAccount?) -> String {
-        (account?.kind.containerNoun ?? "container").capitalized
+        (account?.kind ?? .azureBlob) == .azureBlob ? String(localized: "Container") : String(localized: "Bucket")
     }
 
     private func makeCell(identifier: String, hasImage: Bool = true) -> NSTableCellView {

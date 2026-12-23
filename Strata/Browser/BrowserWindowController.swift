@@ -37,9 +37,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     private lazy var searchItem: NSSearchToolbarItem = {
         let item = NSSearchToolbarItem(itemIdentifier: ToolbarID.search)
-        item.label = "Find"
-        item.toolTip = "Show only items whose names contain this text"
-        item.searchField.placeholderString = "Find in Folder"
+        item.label = String(localized: "Find")
+        item.toolTip = String(localized: "Show only items whose names contain this text")
+        item.searchField.placeholderString = String(localized: "Find in Folder")
         item.searchField.sendsSearchStringImmediately = true
         item.searchField.delegate = self
         item.searchField.target = self
@@ -212,17 +212,17 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     // MARK: - NSToolbarDelegate
 
     private static func configure(_ control: NSSegmentedControl) {
-        control.setAccessibilityLabel("Browse layout")
-        control.setToolTip("View as List", forSegment: BrowseMode.list.rawValue)
-        control.setToolTip("View as Columns", forSegment: BrowseMode.columns.rawValue)
+        control.setAccessibilityLabel(String(localized: "Browse layout"))
+        control.setToolTip(String(localized: "View as List"), forSegment: BrowseMode.list.rawValue)
+        control.setToolTip(String(localized: "View as Columns"), forSegment: BrowseMode.columns.rawValue)
     }
 
     /// What the view switcher becomes in the overflow menu.
     private func viewModeMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: "View")
-        menu.addItem(withTitle: "as List", action: #selector(BrowserSplitViewController.showAsList(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "as Columns", action: #selector(BrowserSplitViewController.showAsColumns(_:)), keyEquivalent: "")
+        let item = NSMenuItem(title: String(localized: "View"), action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: String(localized: "View"))
+        menu.addItem(withTitle: String(localized: "as List"), action: #selector(BrowserSplitViewController.showAsList(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "as Columns"), action: #selector(BrowserSplitViewController.showAsColumns(_:)), keyEquivalent: "")
         menu.items.forEach { $0.target = splitViewController }
         item.submenu = menu
         return item
@@ -249,75 +249,75 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
                 itemIdentifier: itemIdentifier,
                 images: ["chevron.backward", "chevron.forward"].map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) ?? NSImage() },
                 selectionMode: .momentary,
-                labels: ["Back", "Forward"],
+                labels: [String(localized: "Back"), String(localized: "Forward")],
                 target: splitViewController,
                 action: #selector(BrowserSplitViewController.navigateHistory(_:))
             )
-            group.label = "Back/Forward"
+            group.label = String(localized: "Back/Forward")
             group.isNavigational = true
             // The overflow menu has no segments to click.
-            let menu = NSMenu(title: "Back/Forward")
-            menu.addItem(withTitle: "Back", action: #selector(BrowserSplitViewController.goBack(_:)), keyEquivalent: "")
-            menu.addItem(withTitle: "Forward", action: #selector(BrowserSplitViewController.goForward(_:)), keyEquivalent: "")
+            let menu = NSMenu(title: String(localized: "Back/Forward"))
+            menu.addItem(withTitle: String(localized: "Back"), action: #selector(BrowserSplitViewController.goBack(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: String(localized: "Forward"), action: #selector(BrowserSplitViewController.goForward(_:)), keyEquivalent: "")
             menu.items.forEach { $0.target = splitViewController }
-            let menuItem = NSMenuItem(title: "Back/Forward", action: nil, keyEquivalent: "")
+            let menuItem = NSMenuItem(title: String(localized: "Back/Forward"), action: nil, keyEquivalent: "")
             menuItem.submenu = menu
             group.menuFormRepresentation = menuItem
-            group.subitems[0].toolTip = "See folders you viewed previously"
-            group.subitems[1].toolTip = "See folders you viewed next"
+            group.subitems[0].toolTip = String(localized: "See folders you viewed previously")
+            group.subitems[1].toolTip = String(localized: "See folders you viewed next")
             return group
         case ToolbarID.connect:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Connect",
-                toolTip: "Connect to a storage account",
+                label: String(localized: "Connect"),
+                toolTip: String(localized: "Connect to a storage account"),
                 symbol: "externaldrive.badge.plus",
                 action: #selector(BrowserSplitViewController.connectStorageAccount(_:))
             )
         case ToolbarID.refresh:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Refresh",
-                toolTip: "Check this folder for changes",
+                label: String(localized: "Refresh"),
+                toolTip: String(localized: "Check this folder for changes"),
                 symbol: "arrow.clockwise",
                 action: #selector(BrowserSplitViewController.refreshListing(_:))
             )
         case ToolbarID.upload:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Upload",
-                toolTip: "Upload files to this folder",
+                label: String(localized: "Upload"),
+                toolTip: String(localized: "Upload files to this folder"),
                 symbol: "arrow.up.doc",
                 action: #selector(BrowserSplitViewController.uploadFiles(_:))
             )
         case ToolbarID.download:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Download",
-                toolTip: "Download the selected items",
+                label: String(localized: "Download"),
+                toolTip: String(localized: "Download the selected items"),
                 symbol: "arrow.down.doc",
                 action: #selector(BrowserSplitViewController.downloadSelection(_:))
             )
         case ToolbarID.delete:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Delete",
-                toolTip: "Delete the selected items",
+                label: String(localized: "Delete"),
+                toolTip: String(localized: "Delete the selected items"),
                 symbol: "trash",
                 action: #selector(BrowserSplitViewController.deleteSelection(_:))
             )
         case ToolbarID.inspector:
             return toolbarButton(
                 id: itemIdentifier,
-                label: "Inspector",
-                toolTip: "Show or hide details about the selected items",
+                label: String(localized: "Inspector"),
+                toolTip: String(localized: "Show or hide details about the selected items"),
                 symbol: "sidebar.trailing",
                 action: #selector(BrowserSplitViewController.toggleObjectInspector(_:))
             )
         case ToolbarID.viewMode:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = "View"
-            item.toolTip = "Switch between List and Columns"
+            item.label = String(localized: "View")
+            item.toolTip = String(localized: "Switch between List and Columns")
             // `flag` is false when the customisation palette wants something to show. A
             // view lives in one place at a time, so giving the palette the live control
             // would take it out of the window's own toolbar.
@@ -327,16 +327,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         case ToolbarID.search:
             guard flag else {
                 let item = NSSearchToolbarItem(itemIdentifier: itemIdentifier)
-                item.label = "Find"
+                item.label = String(localized: "Find")
                 return item
             }
             return searchItem
         case ToolbarID.transfers:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = "Transfers"
-            item.toolTip = "Show uploads and downloads"
+            item.label = String(localized: "Transfers")
+            item.toolTip = String(localized: "Show uploads and downloads")
             item.view = flag ? transfersButton : TransfersToolbarButton(frame: transfersButton.frame)
-            let menuItem = NSMenuItem(title: "Transfers", action: #selector(toggleTransfers(_:)), keyEquivalent: "")
+            let menuItem = NSMenuItem(title: String(localized: "Transfers"), action: #selector(toggleTransfers(_:)), keyEquivalent: "")
             menuItem.target = self
             item.menuFormRepresentation = menuItem
             return item

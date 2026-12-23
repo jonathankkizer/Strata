@@ -39,19 +39,19 @@ final class PreferencesWindowController: NSWindowController {
         for pane in [
             Pane(
                 identifier: "general",
-                label: "General",
+                label: String(localized: "General"),
                 symbolName: "gearshape",
                 viewController: GeneralPreferencesViewController()
             ),
             Pane(
                 identifier: "accounts",
-                label: "Accounts",
+                label: String(localized: "Accounts"),
                 symbolName: "person.crop.circle",
                 viewController: AccountsPreferencesViewController()
             ),
             Pane(
                 identifier: "updates",
-                label: "Updates",
+                label: String(localized: "Updates"),
                 symbolName: "arrow.down.circle",
                 viewController: UpdatesPreferencesViewController()
             ),
@@ -304,22 +304,26 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
 
     private func makeStartupBox() -> NSBox {
         let checkbox = checkbox(
-            "Reopen windows and tabs on launch",
+            String(localized: "Reopen windows and tabs on launch"),
             get: { StrataDefaults.reconnectOnLaunch }, set: { StrataDefaults.reconnectOnLaunch = $0 }
         )
         let welcomeCheckbox = self.checkbox(
-            "Show the Welcome window on launch",
+            String(localized: "Show the Welcome window on launch"),
             get: { StrataDefaults.showWelcomeOnLaunch }, set: { StrataDefaults.showWelcomeOnLaunch = $0 }
         )
 
-        return makeBox(titled: "Startup", content: [
+        return makeBox(titled: String(localized: "Startup"), content: [
             setting(checkbox, caption:
-                "Each window and tab goes back to the account and folder it was showing. "
-                + "Credentials are never stored; Strata asks the Azure or AWS CLI each time."
+                String(localized: """
+                    Each window and tab goes back to the account and folder it was showing. \
+                    Credentials are never stored; Strata asks the Azure or AWS CLI each time.
+                    """)
             ),
             setting(welcomeCheckbox, caption:
-                "Only when there are no windows to reopen. Window ▸ Welcome to Strata "
-                + "opens it any time."
+                String(localized: """
+                    Only when there are no windows to reopen. Window ▸ Welcome to Strata \
+                    opens it any time.
+                    """)
             ),
         ])
     }
@@ -328,14 +332,16 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
 
     private func makeUploadsBox() -> NSBox {
         let checkbox = checkbox(
-            "Ask before uploading",
+            String(localized: "Ask before uploading"),
             get: { StrataDefaults.askBeforeUploading }, set: { StrataDefaults.askBeforeUploading = $0 }
         )
 
-        return makeBox(titled: "Uploads", content: [
+        return makeBox(titled: String(localized: "Uploads"), content: [
             setting(checkbox, caption:
-                "Shows the storage event each file will send before the upload starts. "
-                + "When off, uploads begin immediately and the events appear in the Transfers list."
+                String(localized: """
+                    Shows the storage event each file will send before the upload starts. \
+                    When off, uploads begin immediately and the events appear in the Transfers list.
+                    """)
             ),
         ])
     }
@@ -343,7 +349,7 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
     // MARK: - Downloads
 
     private func makeDownloadsBox() -> NSBox {
-        let locationLabel = NSTextField(labelWithString: "Save downloaded files to:")
+        let locationLabel = NSTextField(labelWithString: String(localized: "Save downloaded files to:"))
 
         downloadLocationPopUp.target = self
         downloadLocationPopUp.action = #selector(downloadLocationChanged(_:))
@@ -355,15 +361,17 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
         locationRow.alignment = .firstBaseline
 
         let askCheckbox = checkbox(
-            "Ask for each download",
+            String(localized: "Ask for each download"),
             get: { StrataDefaults.askWhereToSaveDownloads }, set: { StrataDefaults.askWhereToSaveDownloads = $0 }
         )
 
-        return makeBox(titled: "Downloads", content: [
+        return makeBox(titled: String(localized: "Downloads"), content: [
             locationRow,
             setting(askCheckbox, caption:
-                "File ▸ Download saves here without asking. Download To… always asks, "
-                + "and dragging something to the Finder downloads it wherever you drop it."
+                String(localized: """
+                    File ▸ Download saves here without asking. Download To… always asks, \
+                    and dragging something to the Finder downloads it wherever you drop it.
+                    """)
             ),
         ])
     }
@@ -372,13 +380,15 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
 
     private func makeTransfersBox() -> NSBox {
         let checkbox = checkbox(
-            "Notify me when transfers finish",
+            String(localized: "Notify me when transfers finish"),
             get: { StrataDefaults.notifyWhenTransfersFinish }, set: { StrataDefaults.notifyWhenTransfersFinish = $0 }
         )
-        return makeBox(titled: "Transfers", content: [
+        return makeBox(titled: String(localized: "Transfers"), content: [
             setting(checkbox, caption:
-                "Only while Strata is in the background. A batch of transfers gets one "
-                + "notification when the last of them is done."
+                String(localized: """
+                    Only while Strata is in the background. A batch of transfers gets one \
+                    notification when the last of them is done.
+                    """)
             ),
         ])
     }
@@ -400,7 +410,7 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
         current.representedObject = directory
         menu.addItem(current)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Other\u{2026}", action: nil, keyEquivalent: "")
+        menu.addItem(withTitle: String(localized: "Other\u{2026}"), action: nil, keyEquivalent: "")
 
         downloadLocationPopUp.menu = menu
         downloadLocationPopUp.selectItem(at: 0)
@@ -418,8 +428,8 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Choose where downloaded files are saved"
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Choose where downloaded files are saved")
         panel.directoryURL = StrataDefaults.downloadDirectory
         panel.beginSheetModal(for: window) { [weak self] response in
             if response == .OK, let url = panel.url {
@@ -446,8 +456,8 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
     }
 
     private let tools = [
-        Tool(name: "az", label: "Azure CLI:", get: { StrataDefaults.azureCLIPath }, set: { StrataDefaults.azureCLIPath = $0 }),
-        Tool(name: "aws", label: "AWS CLI:", get: { StrataDefaults.awsCLIPath }, set: { StrataDefaults.awsCLIPath = $0 }),
+        Tool(name: "az", label: String(localized: "Azure CLI:"), get: { StrataDefaults.azureCLIPath }, set: { StrataDefaults.azureCLIPath = $0 }),
+        Tool(name: "aws", label: String(localized: "AWS CLI:"), get: { StrataDefaults.awsCLIPath }, set: { StrataDefaults.awsCLIPath = $0 }),
     ]
     private var fields: [NSTextField] = []
     /// Under each field: the program in use, or what's wrong with the path given.
@@ -461,7 +471,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             label.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
             let field = NSTextField(string: tool.get() ?? "")
-            field.placeholderString = "Find it for me"
+            field.placeholderString = String(localized: "Find it for me")
             field.lineBreakMode = .byTruncatingMiddle
             field.tag = index
             field.target = self
@@ -471,7 +481,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             field.setAccessibilityLabel(tool.label)
             fields.append(field)
 
-            let choose = NSButton(title: "Choose\u{2026}", target: self, action: #selector(choose(_:)))
+            let choose = NSButton(title: String(localized: "Choose\u{2026}"), target: self, action: #selector(choose(_:)))
             choose.bezelStyle = .rounded
             choose.tag = index
 
@@ -480,7 +490,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             row.alignment = .firstBaseline
             row.spacing = 8
 
-            let status = NSTextField(labelWithString: "Looking\u{2026}")
+            let status = NSTextField(labelWithString: String(localized: "Looking\u{2026}"))
             status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             status.lineBreakMode = .byTruncatingMiddle
             status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -495,13 +505,15 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             rows.append(group)
         }
         let caption = NSTextField(wrappingLabelWithString:
-            "Strata signs in through these tools, the same way they do in Terminal. "
-            + "Leave a field empty to let Strata find the tool itself."
+            String(localized: """
+                Strata signs in through these tools, the same way they do in Terminal. \
+                Leave a field empty to let Strata find the tool itself.
+                """)
         )
         caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         caption.textColor = .secondaryLabelColor
         rows.append(caption)
-        return [makeBox(titled: "Command-Line Tools", content: rows)]
+        return [makeBox(titled: String(localized: "Command-Line Tools"), content: rows)]
     }
 
     override func viewWillAppear() {
@@ -545,8 +557,8 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
         panel.canChooseDirectories = false
         panel.showsHiddenFiles = true
         panel.treatsFilePackagesAsDirectories = true
-        panel.prompt = "Choose"
-        panel.message = "Choose the \u{201C}\(tools[sender.tag].name)\u{201D} program."
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Choose the \u{201C}\(tools[sender.tag].name)\u{201D} program.")
         panel.directoryURL = URL(fileURLWithPath: "/usr/local/bin")
         let index = sender.tag
         panel.beginSheetModal(for: window) { [weak self] response in
@@ -575,18 +587,18 @@ private final class UpdatesPreferencesViewController: PreferencePaneViewControll
 
     private func makeUpdatesBox() -> NSBox {
         let checkbox = checkbox(
-            "Check for updates automatically",
+            String(localized: "Check for updates automatically"),
             get: { [weak self] in self?.coordinator?.isAutoCheckEnabled == true },
             set: { [weak self] in self?.coordinator?.setAutoCheckEnabled($0) }
         )
 
-        let version = UpdateCoordinator.currentVersionString() ?? "unknown"
-        let versionLabel = NSTextField(labelWithString: "You have Strata \(version).")
+        let version = UpdateCoordinator.currentVersionString() ?? String(localized: "unknown")
+        let versionLabel = NSTextField(labelWithString: String(localized: "You have Strata \(version)."))
         versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
 
-        let checkNow = NSButton(title: "Check Now", target: self, action: #selector(checkNow(_:)))
+        let checkNow = NSButton(title: String(localized: "Check Now"), target: self, action: #selector(checkNow(_:)))
         checkNow.bezelStyle = .rounded
 
         let footer = NSStackView(views: [versionLabel, NSView(), checkNow])
@@ -594,11 +606,13 @@ private final class UpdatesPreferencesViewController: PreferencePaneViewControll
         footer.alignment = .centerY
         footer.spacing = 8
 
-        return makeBox(titled: "Updates", content: [
+        return makeBox(titled: String(localized: "Updates"), content: [
             setting(checkbox, caption:
-                "Asks GitHub once a week whether a newer version has been released, and "
-                + "offers to open the release page if so. Nothing about you or your "
-                + "storage accounts is sent, and Strata never installs anything by itself."
+                String(localized: """
+                    Asks GitHub once a week whether a newer version has been released, and \
+                    offers to open the release page if so. Nothing about you or your \
+                    storage accounts is sent, and Strata never installs anything by itself.
+                    """)
             ),
             footer,
         ])

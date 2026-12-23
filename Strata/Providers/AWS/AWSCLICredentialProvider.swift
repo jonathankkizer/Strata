@@ -23,32 +23,32 @@ extension AWSCLIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .binaryNotFound:
-            return "Strata couldn\u{2019}t find the AWS CLI."
+            return String(localized: "Strata couldn\u{2019}t find the AWS CLI.")
         case .launchFailed(let message):
-            return "The AWS CLI couldn\u{2019}t be started: \(message)"
+            return String(localized: "The AWS CLI couldn\u{2019}t be started: \(message)")
         case .commandFailed(_, let message):
             return message
         case .malformedResponse:
-            return "The AWS CLI returned credentials Strata couldn\u{2019}t read."
+            return String(localized: "The AWS CLI returned credentials Strata couldn\u{2019}t read.")
         case .credentialsExpired(let profile):
-            return "The sign-in for the \u{201C}\(profile)\u{201D} profile has expired."
+            return String(localized: "The sign-in for the \u{201C}\(profile)\u{201D} profile has expired.")
         case .timedOut(let seconds):
-            return "The AWS CLI didn\u{2019}t answer within \(seconds) seconds."
+            return String(localized: "The AWS CLI didn\u{2019}t answer within \(seconds) seconds.")
         }
     }
 
     var recoverySuggestion: String? {
         switch self {
         case .binaryNotFound:
-            return "Install it with \u{201C}brew install awscli\u{201D} (version 2.13 or later). If it\u{2019}s installed somewhere unusual, set its location in Settings \u{25B8} Accounts."
+            return String(localized: "Install it with \u{201C}brew install awscli\u{201D} (version 2.13 or later). If it\u{2019}s installed somewhere unusual, set its location in Settings \u{25B8} Accounts.")
         case .commandFailed:
-            return "Check that \u{201C}aws configure export-credentials\u{201D} works for this profile in Terminal. Strata needs AWS CLI 2.13 or later."
+            return String(localized: "Check that \u{201C}aws configure export-credentials\u{201D} works for this profile in Terminal. Strata needs AWS CLI 2.13 or later.")
         case .malformedResponse:
-            return "Updating the AWS CLI may help."
+            return String(localized: "Updating the AWS CLI may help.")
         case .credentialsExpired(let profile):
-            return "Run \u{201C}aws sso login --profile \(profile)\u{201D} in Terminal, then try again."
+            return String(localized: "Run \u{201C}aws sso login --profile \(profile)\u{201D} in Terminal, then try again.")
         case .timedOut, .launchFailed:
-            return "Check that the AWS CLI works in Terminal."
+            return String(localized: "Check that the AWS CLI works in Terminal.")
         }
     }
 }

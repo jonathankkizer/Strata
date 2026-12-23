@@ -29,12 +29,12 @@ extension StorageObject {
     /// rather than a MIME type. Sorting by Kind uses the same words, so the column
     /// reads in order.
     var kindDescription: String {
-        if isPrefix { return "Folder" }
+        if isPrefix { return String(localized: "Folder") }
         // Sorting a big folder by Kind asks this millions of times, and the system takes
         // its time answering. There are only ever a few dozen different answers.
         let lookup = "\(contentType ?? "")\u{0}\((key as NSString).pathExtension)"
         if let known = Self.kinds.withLock({ $0[lookup] }) { return known }
-        let kind = utType.localizedDescription ?? contentType ?? "Document"
+        let kind = utType.localizedDescription ?? contentType ?? String(localized: "Document")
         Self.kinds.withLock { $0[lookup] = kind }
         return kind
     }

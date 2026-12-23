@@ -29,32 +29,32 @@ final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.delegate = self
         // Quick Look and Download first, as the main thing to do with a file. Delete has a
         // section to itself: it's the one that takes something away.
-        add("Open", #selector(BrowserSplitViewController.openSelection(_:)))
-        add("Quick Look", #selector(BrowserSplitViewController.toggleQuickLook(_:)))
-        add("Download", #selector(BrowserSplitViewController.downloadSelection(_:)))
-        add("Download To\u{2026}", #selector(BrowserSplitViewController.downloadSelectionTo(_:)))
+        add(String(localized: "Open"), #selector(BrowserSplitViewController.openSelection(_:)))
+        add(String(localized: "Quick Look"), #selector(BrowserSplitViewController.toggleQuickLook(_:)))
+        add(String(localized: "Download"), #selector(BrowserSplitViewController.downloadSelection(_:)))
+        add(String(localized: "Download To\u{2026}"), #selector(BrowserSplitViewController.downloadSelectionTo(_:)))
         menu.addItem(.separator())
-        add("New Folder\u{2026}", #selector(BrowserSplitViewController.newFolder(_:)))
-        add("Rename", #selector(BrowserSplitViewController.renameSelection(_:)))
+        add(String(localized: "New Folder\u{2026}"), #selector(BrowserSplitViewController.newFolder(_:)))
+        add(String(localized: "Rename"), #selector(BrowserSplitViewController.renameSelection(_:)))
         menu.addItem(.separator())
-        add("Delete\u{2026}", #selector(BrowserSplitViewController.deleteSelection(_:)))
+        add(String(localized: "Delete\u{2026}"), #selector(BrowserSplitViewController.deleteSelection(_:)))
         menu.addItem(.separator())
-        add("Copy", #selector(NSText.copy(_:)))
-        add("Paste", #selector(NSText.paste(_:)))
-        add("Copy Name", #selector(BrowserSplitViewController.copySelectionName(_:)))
-        add("Copy Path", #selector(BrowserSplitViewController.copySelectionPath(_:)))
-        add("Copy URL", #selector(BrowserSplitViewController.copySelectionURL(_:)))
+        add(String(localized: "Copy"), #selector(NSText.copy(_:)))
+        add(String(localized: "Paste"), #selector(NSText.paste(_:)))
+        add(String(localized: "Copy Name"), #selector(BrowserSplitViewController.copySelectionName(_:)))
+        add(String(localized: "Copy Path"), #selector(BrowserSplitViewController.copySelectionPath(_:)))
+        add(String(localized: "Copy URL"), #selector(BrowserSplitViewController.copySelectionURL(_:)))
         let links = NSMenu()
         for (title, seconds) in BrowserSplitViewController.linkDurations {
             add(title, #selector(BrowserSplitViewController.copyTemporaryLink(_:)), to: links).tag = seconds
         }
-        menu.addItem(withTitle: "Copy Temporary Link", action: nil, keyEquivalent: "").submenu = links
+        menu.addItem(withTitle: String(localized: "Copy Temporary Link"), action: nil, keyEquivalent: "").submenu = links
         menu.addItem(.separator())
-        add("Add to Sidebar", #selector(BrowserSplitViewController.addToSidebar(_:)))
+        add(String(localized: "Add to Sidebar"), #selector(BrowserSplitViewController.addToSidebar(_:)))
         menu.addItem(.separator())
         menu.addItem(SortMenu.makeItem(shortcuts: false))
         menu.addItem(.separator())
-        add("Show Inspector", #selector(BrowserSplitViewController.toggleObjectInspector(_:)))
+        add(String(localized: "Show Inspector"), #selector(BrowserSplitViewController.toggleObjectInspector(_:)))
     }
 
     @discardableResult

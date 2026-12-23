@@ -61,10 +61,15 @@ Open, interface:
 - [x] **D12. Settings** mentions Event Grid even for S3, and accepts a CLI path that
   isn't there without comment.
 
-Bigger, for `ROADMAP.md`: New Folder and Rename; recursive folder download; copying
-between buckets, accounts and windows, and a two-pane view (`DESIGN.md` promises both);
-S3-compatible services; sharing, which needs presigned links, since a plain URL to a
-private object only gives the recipient an error.
+Bigger:
+
+- [x] **New Folder, Rename, folder downloads, copies between places, temporary links,
+  S3-compatible services** (`feat/file-operations`).
+- [x] **Two panes** (`feat/two-panes`).
+
+Still to be tried against real accounts: Azure server-side copies, user-delegation links
+and Data Lake folder creation; S3 links (the signatures match AWS's and Microsoft's own
+SDKs, but no server has checked them).
 
 Checked and not bugs: the Welcome window's Saved Places and the Connect sheet's list
 both lay out correctly; Quit can't interrupt a running delete, because AppKit won't quit
@@ -352,8 +357,11 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   ~line 425); ~~"asks the az CLI for a fresh token" ignores AWS~~ (PR #35); the
   self-justifying Settings caption (~lines 287-288) and "Nothing is stored here."
   (`WelcomeWindowController` ~line 133). Run proposed wording past the author.
-- [ ] **F9. Localization.** Zero `String(localized:)`. Wrap user-facing strings,
-  add a String Catalog, use plural variants instead of hand-rolled plurals.
+- [x] **F9. Localization.** (`feat/localisation`) Everything shown goes through
+  `String(localized:)` and `Localizable.xcstrings`. English only so far; counts are
+  integers, so a translation can vary them by plural. Predicted events are still
+  clauses ("emits BlobCreated…") fitted into sentences, which will be awkward in some
+  languages.
 - [x] **F10. Swift 6 isolation warnings.** (PR #38) `panel.dataSource`/`delegate` assigned
   from nonisolated `beginPreviewPanelControl`/`end…`
   (`BrowserSplitViewController` ~lines 807-813).

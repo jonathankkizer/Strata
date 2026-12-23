@@ -149,12 +149,14 @@ final class QuickLookController: NSObject {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         let alert = NSAlert()
-        alert.messageText = "\u{201C}\(DownloadPlanning.fileName(forKey: object.key))\u{201D} is too large to preview."
-        alert.informativeText = "Quick Look fetches a copy of the blob, and this one is "
-            + "\(formatter.string(fromByteCount: object.size)) — over the "
-            + "\(formatter.string(fromByteCount: PreviewCache.maximumPreviewBytes)) preview limit. "
-            + "Download it instead to open it in an app."
-        alert.addButton(withTitle: "OK")
+        alert.messageText = String(localized: "\u{201C}\(DownloadPlanning.fileName(forKey: object.key))\u{201D} is too large to preview.")
+        alert.informativeText = String(localized: """
+            Quick Look fetches a copy of the blob, and this one is \
+            \(formatter.string(fromByteCount: object.size)) — over the \
+            \(formatter.string(fromByteCount: PreviewCache.maximumPreviewBytes)) preview limit. \
+            Download it instead to open it in an app.
+            """)
+        alert.addButton(withTitle: String(localized: "OK"))
         // On the window it's about, so the others stay usable.
         if let window = NSApp.mainWindow {
             alert.beginSheetModal(for: window)

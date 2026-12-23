@@ -53,7 +53,7 @@ final class TransfersToolbarButton: NSButton {
         bezelStyle = .toolbar
         setButtonType(.momentaryPushIn)
         imagePosition = .imageOnly
-        image = NSImage(systemSymbolName: Self.idleSymbolName, accessibilityDescription: "Transfers")
+        image = NSImage(systemSymbolName: Self.idleSymbolName, accessibilityDescription: String(localized: "Transfers"))
 
         ring.translatesAutoresizingMaskIntoConstraints = false
         ring.isHidden = true
@@ -64,7 +64,7 @@ final class TransfersToolbarButton: NSButton {
             ring.widthAnchor.constraint(equalToConstant: 17),
             ring.heightAnchor.constraint(equalToConstant: 17),
         ])
-        setAccessibilityLabel("Transfers")
+        setAccessibilityLabel(String(localized: "Transfers"))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -74,9 +74,9 @@ final class TransfersToolbarButton: NSButton {
         if active {
             image = nil
             ring.progress = fraction
-            setAccessibilityValue("\(Int(fraction * 100))% complete")
+            setAccessibilityValue(String(localized: "\(Int(fraction * 100))% complete"))
         } else {
-            image = NSImage(systemSymbolName: Self.idleSymbolName, accessibilityDescription: "Transfers")
+            image = NSImage(systemSymbolName: Self.idleSymbolName, accessibilityDescription: String(localized: "Transfers"))
             setAccessibilityValue(nil)
         }
     }

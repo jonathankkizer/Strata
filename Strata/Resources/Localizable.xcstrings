@@ -1,0 +1,1710 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (root)" : {
+
+    },
+    "%@ accepted the copy, then couldn’t finish it." : {
+
+    },
+    "%@ and %@ can’t read each other, so everything is downloaded to this Mac and uploaded again. Each object keeps its type, but not its custom metadata, tags or storage tier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ and %2$@ can’t read each other, so everything is downloaded to this Mac and uploaded again. Each object keeps its type, but not its custom metadata, tags or storage tier."
+          }
+        }
+      }
+    },
+    "%@ and %lld more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ and %2$lld more"
+          }
+        }
+      }
+    },
+    "%@ bytes" : {
+
+    },
+    "%@ can’t do that yet." : {
+
+    },
+    "%@ had a problem (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ had a problem (%2$@)."
+          }
+        }
+      }
+    },
+    "%@ is too busy right now (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is too busy right now (%2$@)."
+          }
+        }
+      }
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ of %@ — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ — %3$@"
+          }
+        }
+      }
+    },
+    "%@ refused the request (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ refused the request (%2$@)."
+          }
+        }
+      }
+    },
+    "%@ sent a reply Strata couldn’t read." : {
+
+    },
+    "%@ stopped before the end of the list." : {
+
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ – %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ – %2$@"
+          }
+        }
+      }
+    },
+    "%@ — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ — %2$@"
+          }
+        }
+      }
+    },
+    "%@%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "%@, %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@, %3$@"
+          }
+        }
+      }
+    },
+    "%@, about %@ left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, about %2$@ left"
+          }
+        }
+      }
+    },
+    "%@, to %@ in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, to %2$@ in %3$@."
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@: %@ and %lld more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@ and %3$lld more"
+          }
+        }
+      }
+    },
+    "%lld copies failed" : {
+
+    },
+    "%lld copies finished" : {
+
+    },
+    "%lld downloads failed" : {
+
+    },
+    "%lld downloads finished" : {
+
+    },
+    "%lld finished, %lld failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld finished, %2$lld failed"
+          }
+        }
+      }
+    },
+    "%lld finished, 1 failed" : {
+
+    },
+    "%lld items" : {
+
+    },
+    "%lld items won’t be uploaded." : {
+
+    },
+    "%lld objects" : {
+
+    },
+    "%lld objects couldn’t be deleted." : {
+
+    },
+    "%lld of %lld on re-upload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld on re-upload"
+          }
+        }
+      }
+    },
+    "%lld of %lld selected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld selected"
+          }
+        }
+      }
+    },
+    "%lld of these %lld items already exist in “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of these %2$lld items already exist in “%3$@”."
+          }
+        }
+      }
+    },
+    "%lld so far…" : {
+
+    },
+    "%lld transfers failed" : {
+
+    },
+    "%lld transfers finished" : {
+
+    },
+    "%lld transfers in progress will be cancelled." : {
+
+    },
+    "%lld uploads failed" : {
+
+    },
+    "%lld uploads finished" : {
+
+    },
+    "%lld%% complete" : {
+
+    },
+    "1 Day" : {
+
+    },
+    "1 Hour" : {
+
+    },
+    "1 Week" : {
+
+    },
+    "1 byte" : {
+
+    },
+    "1 item" : {
+
+    },
+    "1 object" : {
+
+    },
+    "1 transfer in progress will be cancelled." : {
+
+    },
+    "A container name, optionally followed by a folder path." : {
+
+    },
+    "A new version of Strata is available." : {
+
+    },
+    "A notification filtered to s3:ObjectCreated:Put won’t fire: this commits as CompleteMultipartUpload." : {
+
+    },
+    "A notification filtered to s3:ObjectCreated:Put won’t fire: this commits as Copy." : {
+
+    },
+    "A proxy or sign-in page on this network may be answering instead." : {
+
+    },
+    "A subscription filtered to PutBlob or PutBlockList won’t fire: this commits as CopyBlob." : {
+
+    },
+    "AWS CLI:" : {
+
+    },
+    "AWS didn’t accept this profile’s credentials." : {
+
+    },
+    "AWS profile" : {
+
+    },
+    "About Strata" : {
+
+    },
+    "Access keys" : {
+
+    },
+    "Access to “%@” was denied." : {
+
+    },
+    "Account name" : {
+
+    },
+    "Account names are 3–24 lowercase letters and numbers." : {
+
+    },
+    "Accounts" : {
+
+    },
+    "Accounts in %lld subscriptions couldn’t be read." : {
+
+    },
+    "Accounts in “%@” couldn’t be read." : {
+
+    },
+    "Active pane" : {
+
+    },
+    "Add Service…" : {
+
+    },
+    "Add to Sidebar" : {
+
+    },
+    "An immutability policy protects this blob." : {
+
+    },
+    "Ask before uploading" : {
+
+    },
+    "Ask for each download" : {
+
+    },
+    "Asks GitHub once a week whether a newer version has been released, and offers to open the release page if so. Nothing about you or your storage accounts is sent, and Strata never installs anything by itself." : {
+
+    },
+    "Azure CLI:" : {
+
+    },
+    "Azure didn’t accept this sign-in." : {
+
+    },
+    "Azure didn’t accept this sign-in. Run “az login” in Terminal, then try again." : {
+
+    },
+    "Back" : {
+
+    },
+    "Back/Forward" : {
+
+    },
+    "Blob Type" : {
+
+    },
+    "Blobs" : {
+
+    },
+    "Bring All to Front" : {
+
+    },
+    "Browse layout" : {
+
+    },
+    "Bucket" : {
+
+    },
+    "Buckets" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel All" : {
+
+    },
+    "Cancelled" : {
+
+    },
+    "Can’t be read" : {
+
+    },
+    "Change its tier to Hot or Cool first; that can take hours." : {
+
+    },
+    "Check Automatically" : {
+
+    },
+    "Check Now" : {
+
+    },
+    "Check for Updates Automatically?" : {
+
+    },
+    "Check for Updates…" : {
+
+    },
+    "Check for updates automatically" : {
+
+    },
+    "Check that the AWS CLI works in Terminal." : {
+
+    },
+    "Check that “aws configure export-credentials” works for this profile in Terminal. Strata needs AWS CLI 2.13 or later." : {
+
+    },
+    "Check that “az account get-access-token” works in Terminal." : {
+
+    },
+    "Check the IAM policy for this profile and the bucket’s own policy." : {
+
+    },
+    "Check them in ~/.aws/credentials, and that the profile is the one for this service." : {
+
+    },
+    "Check this folder for changes" : {
+
+    },
+    "Check what the service lets this profile’s keys do." : {
+
+    },
+    "Checking for updates…" : {
+
+    },
+    "Checking whether this can be undone…" : {
+
+    },
+    "Checking “%@”…" : {
+
+    },
+    "Choose" : {
+
+    },
+    "Choose a different name." : {
+
+    },
+    "Choose an account from a provider you’re already signed in to." : {
+
+    },
+    "Choose files or folders to upload to %@" : {
+
+    },
+    "Choose somewhere outside it." : {
+
+    },
+    "Choose the “%@” program." : {
+
+    },
+    "Choose where downloaded files are saved" : {
+
+    },
+    "Choose where to download %lld items" : {
+
+    },
+    "Choose where to download “%@”" : {
+
+    },
+    "Choose…" : {
+
+    },
+    "Clear" : {
+
+    },
+    "Close" : {
+
+    },
+    "Close All" : {
+
+    },
+    "Close Quick Look" : {
+
+    },
+    "Close Window" : {
+
+    },
+    "Columns" : {
+
+    },
+    "Command-Line Tools" : {
+
+    },
+    "Completed · %@" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connect to Storage" : {
+
+    },
+    "Connect to Storage Account…" : {
+
+    },
+    "Connect to a storage account" : {
+
+    },
+    "Connect to a storage account to browse your buckets and objects." : {
+
+    },
+    "Connect…" : {
+
+    },
+    "Container" : {
+
+    },
+    "Containers" : {
+
+    },
+    "Content Type" : {
+
+    },
+    "Copied, but the original couldn’t be deleted: %@" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copy %lld objects to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy %1$lld objects to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Copy Name" : {
+
+    },
+    "Copy Path" : {
+
+    },
+    "Copy Temporary Link" : {
+
+    },
+    "Copy URL" : {
+
+    },
+    "Copy finished" : {
+
+    },
+    "Copy to Other Pane" : {
+
+    },
+    "Copy “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copy “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Could not determine the current app version." : {
+
+    },
+    "Couldn’t Load" : {
+
+    },
+    "Couldn’t check for updates." : {
+
+    },
+    "Couldn’t connect to “%@”.\n\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn’t connect to “%1$@”.\n\n%2$@"
+          }
+        }
+      }
+    },
+    "Couldn’t copy “%@”" : {
+
+    },
+    "Couldn’t download “%@”" : {
+
+    },
+    "Couldn’t list accounts. You can still enter a name below.\n\n%@" : {
+
+    },
+    "Couldn’t list what’s in “%@”, so it can’t be deleted." : {
+
+    },
+    "Couldn’t upload “%@”" : {
+
+    },
+    "Counting…" : {
+
+    },
+    "Create" : {
+
+    },
+    "Create File (DFS open)" : {
+
+    },
+    "Customize Toolbar…" : {
+
+    },
+    "Cut" : {
+
+    },
+    "Data Lake" : {
+
+    },
+    "Data Lake accounts can’t do this." : {
+
+    },
+    "Date Modified" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete %lld items?" : {
+
+    },
+    "Delete the selected items" : {
+
+    },
+    "Delete “%@”?" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Deleting %lld of %lld…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deleting %1$lld of %2$lld…"
+          }
+        }
+      }
+    },
+    "Destination: %@" : {
+
+    },
+    "Development" : {
+
+    },
+    "Do you want to replace it with the one you’re copying?" : {
+
+    },
+    "Do you want to replace it with the one you’re uploading?" : {
+
+    },
+    "Do you want to replace them with the ones you’re copying?" : {
+
+    },
+    "Do you want to replace them with the ones you’re uploading?" : {
+
+    },
+    "Document" : {
+
+    },
+    "Download" : {
+
+    },
+    "Download To…" : {
+
+    },
+    "Download finished" : {
+
+    },
+    "Download from %@" : {
+
+    },
+    "Download the selected items" : {
+
+    },
+    "Downloads" : {
+
+    },
+    "ETag" : {
+
+    },
+    "Each copy %@, and each delete raises an event too." : {
+
+    },
+    "Each one %@." : {
+
+    },
+    "Each window and tab goes back to the account and folder it was showing. Credentials are never stored; Strata asks the Azure or AWS CLI each time." : {
+
+    },
+    "Edit" : {
+
+    },
+    "Emits" : {
+
+    },
+    "Empty" : {
+
+    },
+    "Enclosing Folder" : {
+
+    },
+    "Endpoint" : {
+
+    },
+    "Endpoint:" : {
+
+    },
+    "Enter Full Screen" : {
+
+    },
+    "Enter a name." : {
+
+    },
+    "Event: %@" : {
+
+    },
+    "Failed · %@" : {
+
+    },
+    "Failed: %@" : {
+
+    },
+    "Favorites" : {
+
+    },
+    "File" : {
+
+    },
+    "File ▸ Download saves here without asking. Download To… always asks, and dragging something to the Finder downloads it wherever you drop it." : {
+
+    },
+    "Filter accounts…" : {
+
+    },
+    "Find" : {
+
+    },
+    "Find in Folder" : {
+
+    },
+    "Find it for me" : {
+
+    },
+    "Finding your storage accounts…" : {
+
+    },
+    "Find…" : {
+
+    },
+    "Fires s3:ObjectCreated:* and s3:ObjectCreated:Put subscriptions." : {
+
+    },
+    "Fires standard BlobCreated subscriptions." : {
+
+    },
+    "Flush With Close (DFS)" : {
+
+    },
+    "Folder" : {
+
+    },
+    "Folders" : {
+
+    },
+    "Folders you add to the sidebar with ⌃⌘T show up here, ready to open." : {
+
+    },
+    "For MinIO, Cloudflare R2, Backblaze B2, a NAS and anything else that speaks S3. The keys stay in ~/.aws/credentials." : {
+
+    },
+    "Forget Service" : {
+
+    },
+    "Forward" : {
+
+    },
+    "General" : {
+
+    },
+    "GitHub returned HTTP %@ while checking for updates." : {
+
+    },
+    "GitHub’s response couldn’t be read." : {
+
+    },
+    "Go" : {
+
+    },
+    "Go to Folder…" : {
+
+    },
+    "Go to the folder:" : {
+
+    },
+    "Help" : {
+
+    },
+    "Hidden" : {
+
+    },
+    "Hide Inspector" : {
+
+    },
+    "Hide Others" : {
+
+    },
+    "Hide Path Bar" : {
+
+    },
+    "Hide Sidebar" : {
+
+    },
+    "Hide Strata" : {
+
+    },
+    "Hide Toolbar" : {
+
+    },
+    "If it’s an SSO profile, run “aws sso login” in Terminal. Otherwise check the keys in ~/.aws/credentials." : {
+
+    },
+    "Information" : {
+
+    },
+    "Inspector" : {
+
+    },
+    "Install it with “brew install awscli” (version 2.13 or later). If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
+
+    },
+    "Install it with “brew install azure-cli” and sign in with “az login”. If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
+
+    },
+    "It isn’t there any more." : {
+
+    },
+    "It may have been deleted or renamed." : {
+
+    },
+    "It needs the Storage Blob Data Reader or Contributor role. Owner, Contributor and Reader on the account don’t include access to the data itself." : {
+
+    },
+    "It’ll go to %@ in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It’ll go to %1$@ in %2$@."
+          }
+        }
+      }
+    },
+    "It’s a Data Lake account, where folders are real directories rather than part of each name. Files in them can still be renamed." : {
+
+    },
+    "It’s signed with the sign-in this window is using, which runs out at %@. A link can’t outlast it. It’s on the clipboard." : {
+
+    },
+    "Keep Both" : {
+
+    },
+    "Kind" : {
+
+    },
+    "Largest" : {
+
+    },
+    "Later" : {
+
+    },
+    "Link copied, until %@" : {
+
+    },
+    "Links copied, until %@" : {
+
+    },
+    "Links to somewhere else" : {
+
+    },
+    "List" : {
+
+    },
+    "Listing them needs the Reader role on the subscription." : {
+
+    },
+    "Loading buckets from %@…" : {
+
+    },
+    "Loading containers from %@…" : {
+
+    },
+    "Loading…" : {
+
+    },
+    "Looking…" : {
+
+    },
+    "Making %lld links…" : {
+
+    },
+    "Making a link…" : {
+
+    },
+    "Making links needs permission to ask for a user delegation key, which comes with the Storage Blob Delegator, Data Contributor and Data Reader roles when they’re given on the storage account rather than on one container." : {
+
+    },
+    "Metadata" : {
+
+    },
+    "Minimize" : {
+
+    },
+    "Modified" : {
+
+    },
+    "Multipart upload (staged)" : {
+
+    },
+    "Name" : {
+
+    },
+    "Name:" : {
+
+    },
+    "Names can’t include a slash. It’s what separates one folder from the next." : {
+
+    },
+    "Names can’t include line breaks or control characters." : {
+
+    },
+    "Network error: %@" : {
+
+    },
+    "New Folder…" : {
+
+    },
+    "New Tab" : {
+
+    },
+    "New Window" : {
+
+    },
+    "New folder in “%@”" : {
+
+    },
+    "No AWS profiles found in ~/.aws. Run ‘aws configure’ (or ‘aws sso login’) and try again." : {
+
+    },
+    "No Account Connected" : {
+
+    },
+    "No Matches" : {
+
+    },
+    "No Saved Places" : {
+
+    },
+    "No Selection" : {
+
+    },
+    "No buckets in “%@”." : {
+
+    },
+    "No containers in “%@”." : {
+
+    },
+    "No releases have been published yet." : {
+
+    },
+    "No storage accounts found under your Azure sign-in." : {
+
+    },
+    "No transfers" : {
+
+    },
+    "Not Now" : {
+
+    },
+    "Not found" : {
+
+    },
+    "Nothing in this folder has “%@” in its name." : {
+
+    },
+    "Nothing was replaced. Try again once nothing is writing to it." : {
+
+    },
+    "Nothing was replaced. Try again to choose whether to replace it." : {
+
+    },
+    "Notify me when transfers finish" : {
+
+    },
+    "OK" : {
+
+    },
+    "Objects" : {
+
+    },
+    "One item won’t be uploaded." : {
+
+    },
+    "One object couldn’t be deleted." : {
+
+    },
+    "Only when there are no windows to reopen. Window ▸ Welcome to Strata opens it any time." : {
+
+    },
+    "Only while Strata is in the background. A batch of transfers gets one notification when the last of them is done." : {
+
+    },
+    "Open" : {
+
+    },
+    "Other Pane" : {
+
+    },
+    "Other pane" : {
+
+    },
+    "Other…" : {
+
+    },
+    "Paste" : {
+
+    },
+    "Path" : {
+
+    },
+    "Places" : {
+
+    },
+    "Profile:" : {
+
+    },
+    "Put Blob (single-shot)" : {
+
+    },
+    "Put Block List (staged)" : {
+
+    },
+    "PutObject (single request)" : {
+
+    },
+    "Quick Look" : {
+
+    },
+    "Quick Look fetches a copy of the blob, and this one is %@ — over the %@ preview limit. Download it instead to open it in an app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Quick Look fetches a copy of the blob, and this one is %1$@ — over the %2$@ preview limit. Download it instead to open it in an app."
+          }
+        }
+      }
+    },
+    "Quit" : {
+
+    },
+    "Quit Strata" : {
+
+    },
+    "Quit Strata?" : {
+
+    },
+    "Re-upload" : {
+
+    },
+    "Reading your AWS profiles…" : {
+
+    },
+    "Reading “%@”…" : {
+
+    },
+    "Reconnect to %@" : {
+
+    },
+    "Redo" : {
+
+    },
+    "Refresh" : {
+
+    },
+    "Region" : {
+
+    },
+    "Region:" : {
+
+    },
+    "Regions are lowercase letters, numbers and hyphens." : {
+
+    },
+    "Remove finished transfers from the list" : {
+
+    },
+    "Remove from Sidebar" : {
+
+    },
+    "Rename" : {
+
+    },
+    "Rename “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rename “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Reopen windows and tabs on launch" : {
+
+    },
+    "Reorder" : {
+
+    },
+    "Replace" : {
+
+    },
+    "Restore it from Glacier first; that can take minutes to hours." : {
+
+    },
+    "Retry" : {
+
+    },
+    "Run “aws sso login --profile %@” in Terminal, then try again." : {
+
+    },
+    "Run “az login” in Terminal, then try again." : {
+
+    },
+    "Run “az login” in Terminal, using an account in the storage account’s tenant, then try again." : {
+
+    },
+    "S3-Compatible Storage" : {
+
+    },
+    "SFTP write" : {
+
+    },
+    "Save downloaded files to:" : {
+
+    },
+    "Saved Places" : {
+
+    },
+    "See folders you viewed next" : {
+
+    },
+    "See folders you viewed previously" : {
+
+    },
+    "Select All" : {
+
+    },
+    "Services" : {
+
+    },
+    "Set the profile’s region in ~/.aws/config to the bucket’s, then connect again." : {
+
+    },
+    "Settings…" : {
+
+    },
+    "Show All" : {
+
+    },
+    "Show Inspector" : {
+
+    },
+    "Show Less" : {
+
+    },
+    "Show More" : {
+
+    },
+    "Show One Pane" : {
+
+    },
+    "Show Path Bar" : {
+
+    },
+    "Show Sidebar" : {
+
+    },
+    "Show Two Panes" : {
+
+    },
+    "Show in Finder" : {
+
+    },
+    "Show only items whose names contain this text" : {
+
+    },
+    "Show or hide details about the selected items" : {
+
+    },
+    "Show the Welcome window on launch" : {
+
+    },
+    "Show this window when Strata launches" : {
+
+    },
+    "Show uploads and downloads" : {
+
+    },
+    "Shows the storage event each file will send before the upload starts. When off, uploads begin immediately and the events appear in the Transfers list." : {
+
+    },
+    "Size" : {
+
+    },
+    "Skip" : {
+
+    },
+    "Skip This Version" : {
+
+    },
+    "Soft delete is on: recoverable for %lld days." : {
+
+    },
+    "Soft delete is on: recoverable for 1 day." : {
+
+    },
+    "Software Update" : {
+
+    },
+    "Some items would be missing, so none are shown. Try again." : {
+
+    },
+    "Something else has a lease on this blob." : {
+
+    },
+    "Something with this name is already there." : {
+
+    },
+    "Sort By" : {
+
+    },
+    "Startup" : {
+
+    },
+    "Stop" : {
+
+    },
+    "Stop every transfer that hasn’t finished" : {
+
+    },
+    "Storage has no folders of its own, so this adds an empty object to stand for one. It %@." : {
+
+    },
+    "Storage provider" : {
+
+    },
+    "Strata %@ is the latest version available." : {
+
+    },
+    "Strata Help" : {
+
+    },
+    "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Run az login or aws configure once, and Strata asks the CLI for fresh credentials each time. It never stores them." : {
+
+    },
+    "Strata can check GitHub once a week and let you know when a new version is available. Nothing about you or your storage accounts is sent — it is one request for the repository's latest release.\n\nYou can change this any time in Settings ▸ Updates." : {
+
+    },
+    "Strata can’t rename folders in this account yet." : {
+
+    },
+    "Strata couldn’t find the AWS CLI." : {
+
+    },
+    "Strata couldn’t find the Azure CLI." : {
+
+    },
+    "Strata couldn’t read this account’s retention policy. Assume this can’t be undone." : {
+
+    },
+    "Strata signs in through these tools, the same way they do in Terminal. Leave a field empty to let Strata find the tool itself." : {
+
+    },
+    "Switch between List and Columns" : {
+
+    },
+    "That isn’t an address Strata can use. Enter only where the service is, without a bucket." : {
+
+    },
+    "That name can’t be used." : {
+
+    },
+    "That name is too long." : {
+
+    },
+    "The AWS CLI couldn’t be started: %@" : {
+
+    },
+    "The AWS CLI didn’t answer within %lld seconds." : {
+
+    },
+    "The AWS CLI returned credentials Strata couldn’t read." : {
+
+    },
+    "The Azure CLI couldn’t be started: %@" : {
+
+    },
+    "The Azure CLI didn’t answer within %lld seconds." : {
+
+    },
+    "The Azure CLI returned a token Strata couldn’t read." : {
+
+    },
+    "The container is being deleted." : {
+
+    },
+    "The container isn’t there any more." : {
+
+    },
+    "The copy couldn’t be started." : {
+
+    },
+    "The file changed partway through." : {
+
+    },
+    "The file is larger than %@ accepts." : {
+
+    },
+    "The folder couldn’t be created." : {
+
+    },
+    "The folder is empty." : {
+
+    },
+    "The folder still has something in it." : {
+
+    },
+    "The latest release tag (\"%@\") isn’t a recognizable version number." : {
+
+    },
+    "The link couldn’t be made." : {
+
+    },
+    "The name “%@” is already taken." : {
+
+    },
+    "The service didn’t accept this profile’s keys." : {
+
+    },
+    "The service’s keys go in an AWS profile, and there aren’t any yet. Run “aws configure --profile …” in Terminal, enter the keys, then come back." : {
+
+    },
+    "The sign-in for the “%@” profile has expired." : {
+
+    },
+    "The storage account’s firewall or private-endpoint settings probably don’t allow this network." : {
+
+    },
+    "There is nothing inside to delete." : {
+
+    },
+    "There’s already a folder called “%@” here." : {
+
+    },
+    "There’s no bucket called “%@”." : {
+
+    },
+    "There’s no program at that path. Strata can’t find one elsewhere either." : {
+
+    },
+    "There’s no program at that path. Using %@ instead." : {
+
+    },
+    "There’s no version of Strata on GitHub to compare this one with." : {
+
+    },
+    "There’s nothing here to copy." : {
+
+    },
+    "There’s nothing here to upload." : {
+
+    },
+    "They’ll go to %@ in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "They’ll go to %1$@ in %2$@."
+          }
+        }
+      }
+    },
+    "This Folder Is Empty" : {
+
+    },
+    "This Mac’s clock is too far off for the request to be accepted." : {
+
+    },
+    "This blob has snapshots." : {
+
+    },
+    "This blob is in the Archive tier." : {
+
+    },
+    "This can’t be undone." : {
+
+    },
+    "This copies %lld objects (%@) to their new names, deleting each original once its copy is there. If it’s stopped partway, some will be under each name and none will be lost." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This copies %1$lld objects (%2$@) to their new names, deleting each original once its copy is there. If it’s stopped partway, some will be under each name and none will be lost."
+          }
+        }
+      }
+    },
+    "This copies one object (%@) to its new name, then deletes the original." : {
+
+    },
+    "This link will stop working sooner than you asked." : {
+
+    },
+    "This object is archived." : {
+
+    },
+    "This replaces the service already saved under that name." : {
+
+    },
+    "This sign-in can’t list storage accounts." : {
+
+    },
+    "This sign-in can’t read blob data in “%@”." : {
+
+    },
+    "Tier" : {
+
+    },
+    "Transfers" : {
+
+    },
+    "Try Again" : {
+
+    },
+    "Try again in a moment." : {
+
+    },
+    "Try again." : {
+
+    },
+    "Turn on “Set time and date automatically” in System Settings ▸ General ▸ Date & Time." : {
+
+    },
+    "Undo" : {
+
+    },
+    "Updates" : {
+
+    },
+    "Updating the AWS CLI may help." : {
+
+    },
+    "Updating the Azure CLI (“az upgrade”) may help." : {
+
+    },
+    "Upload" : {
+
+    },
+    "Upload %lld files?" : {
+
+    },
+    "Upload %lld items to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Upload %1$lld items to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Upload files to this folder" : {
+
+    },
+    "Upload finished" : {
+
+    },
+    "Upload the Rest" : {
+
+    },
+    "Upload “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Upload “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Upload “%@”?" : {
+
+    },
+    "Uploads" : {
+
+    },
+    "Upload…" : {
+
+    },
+    "Use https for a service that isn’t on this network. Over http, anyone on the way could read your files." : {
+
+    },
+    "Using %@" : {
+
+    },
+    "Version %@" : {
+
+    },
+    "Versioning and soft delete are on: recoverable for %lld days." : {
+
+    },
+    "Versioning and soft delete are on: recoverable for 1 day." : {
+
+    },
+    "Versioning is on: the previous version is kept." : {
+
+    },
+    "View" : {
+
+    },
+    "View Release on GitHub…" : {
+
+    },
+    "View as Columns" : {
+
+    },
+    "View as List" : {
+
+    },
+    "Wait for it to finish, or break the lease in the Azure portal." : {
+
+    },
+    "Waiting…" : {
+
+    },
+    "Welcome to Strata" : {
+
+    },
+    "Window" : {
+
+    },
+    "Won’t match standard BlobCreated filters." : {
+
+    },
+    "You have Strata %@." : {
+
+    },
+    "You have Strata %@. Version %@ is ready to download." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You have Strata %1$@. Version %2$@ is ready to download."
+          }
+        }
+      }
+    },
+    "Your sign-in can’t list storage accounts, which needs Reader access to the subscription. You can still enter a name below." : {
+
+    },
+    "You’re up to date." : {
+
+    },
+    "Zoom" : {
+
+    },
+    "as Columns" : {
+
+    },
+    "as List" : {
+
+    },
+    "assumes a role" : {
+
+    },
+    "container/folder" : {
+
+    },
+    "emits %@" : {
+
+    },
+    "emits %@ — a notification filtered to s3:ObjectCreated:Put will NOT fire" : {
+
+    },
+    "emits BlobCreated with api: %@" : {
+
+    },
+    "emits api: %@ — does NOT match standard BlobCreated filters" : {
+
+    },
+    "https://s3.example.com or localhost:9000" : {
+
+    },
+    "or enter a profile name…" : {
+
+    },
+    "or enter an account name…" : {
+
+    },
+    "unknown" : {
+
+    },
+    "“%@” already exists in “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” already exists in “%2$@”."
+          }
+        }
+      }
+    },
+    "“%@” can’t be copied into itself." : {
+
+    },
+    "“%@” couldn’t be downloaded." : {
+
+    },
+    "“%@” couldn’t be renamed." : {
+
+    },
+    "“%@” is in a different region (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is in a different region (%2$@)."
+          }
+        }
+      }
+    },
+    "“%@” is in a different region." : {
+
+    },
+    "“%@” is too large to preview." : {
+
+    },
+    "“%@” isn’t a valid storage account name.\n\nAccount names are 3–24 lowercase letters and numbers." : {
+
+    },
+    "“%@” means something else in a path. Choose a different name." : {
+
+    },
+    "“%@” turned this request away." : {
+
+    },
+    "“%@”: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@”: %2$@"
+          }
+        }
+      }
+    },
+    "• %@ — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "• %1$@ — %2$@"
+          }
+        }
+      }
+    },
+    "…and %lld more" : {
+
+    },
+    "…and %lld more." : {
+
+    }
+  },
+  "version" : "1.0"
+}

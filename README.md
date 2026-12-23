@@ -1,7 +1,7 @@
 # Strata
 
 A Mac-assed cloud blob storage client — a native macOS client for AWS S3 and
-Azure Blob Storage (GCS and S3-compatible providers later). "Transmit for blob
+Azure Blob Storage and services compatible with S3 (GCS later). "Transmit for blob
 storage." Built AppKit-first, treating Mac platform craft as a first-class
 feature, with a differentiator no competing client offers: **it tells you, before
 you upload, whether your blob will actually trigger the Azure pipeline waiting for
@@ -31,6 +31,14 @@ since the CLI resolves them). Buckets in other regions are found automatically, 
 uploads predict whether they'll emit `s3:ObjectCreated:Put` or
 `:CompleteMultipartUpload`. Delete works on both clouds, and says whether the
 account will keep what you delete.
+
+**Services compatible with S3** (MinIO, R2, Backblaze and the like) connect by address,
+signing in with an AWS CLI profile.
+
+**Objects can be managed in place.** New Folder, Rename (Return), folder downloads,
+temporary links, and copies between folders, buckets and accounts by copy and paste or
+by dragging. View ▸ Show Two Panes (⌘\) puts two places side by side, each in its own
+account.
 
 See [`ROADMAP.md`](ROADMAP.md) for the backlog and [`TODO.md`](TODO.md) for the
 defects and polish items from the September 2026 review.

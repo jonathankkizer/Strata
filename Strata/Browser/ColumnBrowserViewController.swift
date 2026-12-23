@@ -130,7 +130,7 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
             refreshVisibleItems()
             reloadTable()
             if items.isEmpty, !allItems.isEmpty {
-                showEmptyLabel("No Matches")
+                showEmptyLabel(String(localized: "No Matches"))
             } else if !items.isEmpty {
                 emptyLabel.isHidden = true
             }
@@ -900,11 +900,11 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
 
     func showMessage(_ text: String, canTryAgain: Bool = false) {
         show(text, button: canTryAgain
-            ? ("Try Again", #selector(BrowserSplitViewController.refreshListing(_:))) : nil)
+            ? (String(localized: "Try Again"), #selector(BrowserSplitViewController.refreshListing(_:))) : nil)
     }
 
     func showNoAccount() {
-        show("No Account Connected", button: ("Connect\u{2026}", #selector(BrowserSplitViewController.connectStorageAccount(_:))))
+        show(String(localized: "No Account Connected"), button: (String(localized: "Connect\u{2026}"), #selector(BrowserSplitViewController.connectStorageAccount(_:))))
     }
 
     private func show(_ text: String, button: (title: String, action: Selector)?) {
@@ -1278,7 +1278,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
             switch result {
             case .success:
                 col.hideOverlays()
-                if col.allItems.isEmpty { col.showEmptyLabel("Empty") }
+                if col.allItems.isEmpty { col.showEmptyLabel(String(localized: "Empty")) }
 
                 // Continue the auto-expand chain if segments remain.
                 if !segments.isEmpty {
@@ -1350,7 +1350,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
                 col.setItems(self.sort == sort ? objects : objects.sorted(by: self.sort.areInOrder))
                 col.reloadTable()
                 col.hideOverlays()
-                if objects.isEmpty { col.showEmptyLabel("Empty") }
+                if objects.isEmpty { col.showEmptyLabel(String(localized: "Empty")) }
                 let listed = Set(col.items.map(\.key))
                 if let key = self.pendingSelectKey, listed.contains(key) {
                     self.pendingSelectKey = nil

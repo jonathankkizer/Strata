@@ -147,11 +147,11 @@ struct UploadPlan: Sendable, Hashable {
                     ? "BlobCreated · api: \(api.rawValue)"
                     : "api: \(api.rawValue)",
                 summary: api.firesBlobCreatedOnCommit
-                    ? "emits BlobCreated with api: \(api.rawValue)"
-                    : "emits api: \(api.rawValue) — does NOT match standard BlobCreated filters",
+                    ? String(localized: "emits BlobCreated with api: \(api.rawValue)")
+                    : String(localized: "emits api: \(api.rawValue) — does NOT match standard BlobCreated filters"),
                 confidence: api.firesBlobCreatedOnCommit
-                    ? .fires("Fires standard BlobCreated subscriptions.")
-                    : .warns("Won\u{2019}t match standard BlobCreated filters.")
+                    ? .fires(String(localized: "Fires standard BlobCreated subscriptions."))
+                    : .warns(String(localized: "Won\u{2019}t match standard BlobCreated filters."))
             )
         case .s3:
             let operation = s3Operation ?? .put
@@ -159,27 +159,27 @@ struct UploadPlan: Sendable, Hashable {
                 eventName: operation.rawValue,
                 systemName: "Event Notifications",
                 operationSummary: operation == .put
-                    ? "PutObject (single request)"
-                    : "Multipart upload (staged)",
+                    ? String(localized: "PutObject (single request)")
+                    : String(localized: "Multipart upload (staged)"),
                 emissionSummary: operation.rawValue,
                 summary: operation.missedByPutOnlyFilter
-                    ? "emits \(operation.rawValue) — a notification filtered to s3:ObjectCreated:Put will NOT fire"
-                    : "emits \(operation.rawValue)",
+                    ? String(localized: "emits \(operation.rawValue) — a notification filtered to s3:ObjectCreated:Put will NOT fire")
+                    : String(localized: "emits \(operation.rawValue)"),
                 confidence: operation.missedByPutOnlyFilter
-                    ? .warns("A notification filtered to s3:ObjectCreated:Put won\u{2019}t fire: this commits as CompleteMultipartUpload.")
-                    : .fires("Fires s3:ObjectCreated:* and s3:ObjectCreated:Put subscriptions.")
+                    ? .warns(String(localized: "A notification filtered to s3:ObjectCreated:Put won\u{2019}t fire: this commits as CompleteMultipartUpload."))
+                    : .fires(String(localized: "Fires s3:ObjectCreated:* and s3:ObjectCreated:Put subscriptions."))
             )
         }
     }
 
     private static func azureOperationSummary(for api: BlobWriteAPI) -> String {
         switch api {
-        case .putBlob: return "Put Blob (single-shot)"
-        case .putBlockList: return "Put Block List (staged)"
-        case .flushWithClose: return "Flush With Close (DFS)"
-        case .sftpCommit, .sftpCreate: return "SFTP write"
+        case .putBlob: return String(localized: "Put Blob (single-shot)")
+        case .putBlockList: return String(localized: "Put Block List (staged)")
+        case .flushWithClose: return String(localized: "Flush With Close (DFS)")
+        case .sftpCommit, .sftpCreate: return String(localized: "SFTP write")
         case .copyBlob: return "Copy Blob"
-        case .createFile: return "Create File (DFS open)"
+        case .createFile: return String(localized: "Create File (DFS open)")
         }
     }
 

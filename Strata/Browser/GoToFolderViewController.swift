@@ -8,7 +8,7 @@ final class GoToFolderViewController: NSViewController {
     private let onGo: (BrowserLocation) -> Void
     private let initialPath: String
     private let pathField = NSTextField()
-    private let goButton = NSButton(title: "Go", target: nil, action: nil)
+    private let goButton = NSButton(title: String(localized: "Go"), target: nil, action: nil)
 
     init(initialPath: String, onGo: @escaping (BrowserLocation) -> Void) {
         self.initialPath = initialPath
@@ -19,10 +19,10 @@ final class GoToFolderViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() {
-        let title = NSTextField(labelWithString: "Go to the folder:")
+        let title = NSTextField(labelWithString: String(localized: "Go to the folder:"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
 
-        pathField.placeholderString = "container/folder"
+        pathField.placeholderString = String(localized: "container/folder")
         pathField.stringValue = initialPath
         pathField.font = .systemFont(ofSize: 13)
         pathField.delegate = self
@@ -32,11 +32,11 @@ final class GoToFolderViewController: NSViewController {
         pathField.target = self
         pathField.action = #selector(go(_:))
 
-        let hint = NSTextField(labelWithString: "A container name, optionally followed by a folder path.")
+        let hint = NSTextField(labelWithString: String(localized: "A container name, optionally followed by a folder path."))
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
 
-        let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel(_:)))
+        let cancelButton = NSButton(title: String(localized: "Cancel"), target: self, action: #selector(cancel(_:)))
         cancelButton.bezelStyle = .rounded
         cancelButton.keyEquivalent = "\u{1b}"   // Escape
 

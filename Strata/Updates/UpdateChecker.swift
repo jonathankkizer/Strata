@@ -42,15 +42,15 @@ enum UpdateCheckError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noCurrentVersion:
-            return "Could not determine the current app version."
+            return String(localized: "Could not determine the current app version.")
         case .malformedRemoteVersion(let tag):
-            return "The latest release tag (\"\(tag)\") isn\u{2019}t a recognizable version number."
+            return String(localized: "The latest release tag (\"\(tag)\") isn\u{2019}t a recognizable version number.")
         case .http(let code):
-            return "GitHub returned HTTP \(code) while checking for updates."
+            return String(localized: "GitHub returned HTTP \(String(code)) while checking for updates.")
         case .transport(let underlying):
-            return "Network error: \(underlying.localizedDescription)"
+            return String(localized: "Network error: \(underlying.localizedDescription)")
         case .decoding:
-            return "GitHub\u{2019}s response couldn\u{2019}t be read."
+            return String(localized: "GitHub\u{2019}s response couldn\u{2019}t be read.")
         }
     }
 }

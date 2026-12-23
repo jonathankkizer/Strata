@@ -95,10 +95,10 @@ final class FavoritesStore {
 
         var actionName: String {
             switch self {
-            case .add: return "Add to Sidebar"
-            case .remove: return "Remove from Sidebar"
-            case .rename: return "Rename"
-            case .move: return "Reorder"
+            case .add: return String(localized: "Add to Sidebar")
+            case .remove: return String(localized: "Remove from Sidebar")
+            case .rename: return String(localized: "Rename")
+            case .move: return String(localized: "Reorder")
             }
         }
     }
