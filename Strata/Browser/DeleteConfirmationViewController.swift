@@ -67,12 +67,17 @@ final class DeleteConfirmationViewController: NSViewController {
 
         detailLabel.font = .systemFont(ofSize: 11)
         detailLabel.textColor = .secondaryLabelColor
-        detailLabel.stringValue = selection.contains(where: \.isPrefix) ? "Counting\u{2026}" : ""
+        detailLabel.lineBreakMode = .byWordWrapping
+        detailLabel.maximumNumberOfLines = 3
+        detailLabel.preferredMaxLayoutWidth = Self.textWidth
+        detailLabel.stringValue = selection.contains(where: \.isPrefix)
+            ? "Counting\u{2026}" : "Checking whether this can be undone\u{2026}"
 
         recoveryLabel.font = .systemFont(ofSize: 11)
         recoveryLabel.textColor = .secondaryLabelColor
         recoveryLabel.lineBreakMode = .byWordWrapping
         recoveryLabel.maximumNumberOfLines = 2
+        recoveryLabel.preferredMaxLayoutWidth = Self.textWidth
         recoveryLabel.stringValue = ""
 
         progress.style = .bar
@@ -88,9 +93,9 @@ final class DeleteConfirmationViewController: NSViewController {
         deleteButton.target = self
         deleteButton.action = #selector(confirmDelete(_:))
         deleteButton.hasDestructiveAction = true
-        // Nothing may be deleted until the count is in: a folder's real size is the whole
-        // point of asking.
-        deleteButton.isEnabled = !selection.contains(where: \.isPrefix)
+        // Nothing may be deleted until the sheet has said how much would go and whether it
+        // could come back, which is the whole point of asking.
+        deleteButton.isEnabled = false
 
         let buttons = NSStackView(views: [cancelButton, deleteButton])
         buttons.orientation = .horizontal
@@ -131,7 +136,17 @@ final class DeleteConfirmationViewController: NSViewController {
         ])
 
         view = root
-        preferredContentSize = NSSize(width: 440, height: 172)
+        root.widthAnchor.constraint(equalToConstant: Self.sheetWidth).isActive = true
+        fitToText()
+    }
+
+    private static let sheetWidth: CGFloat = 440
+    /// What the symbol and margins leave.
+    private static let textWidth: CGFloat = sheetWidth - 94
+
+    /// A long folder name or explanation wraps, and the sheet makes room for it.
+    private func fitToText() {
+        preferredContentSize = NSSize(width: Self.sheetWidth, height: max(172, view.fittingSize.height))
     }
 
     override func viewDidAppear() {
@@ -161,6 +176,7 @@ final class DeleteConfirmationViewController: NSViewController {
             self.detailLabel.stringValue = plan.detail
             self.recoveryLabel.stringValue = self.recovery.summary
             self.applyRecoveryStyling()
+            defer { self.fitToText() }
 
             // A folder that couldn't be listed would be counted as empty and "deleted"
             // as one marker, while everything in it stayed. Say so, and don't offer a

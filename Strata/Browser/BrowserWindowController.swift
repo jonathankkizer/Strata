@@ -4,7 +4,7 @@ import AppKit
 /// restoration), native tabbing, a unified toolbar, and a source-list + object-list
 /// split view as its content.
 @MainActor
-final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
+final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSUserInterfaceValidations, NSSearchFieldDelegate {
 
     var onWindowClose: (() -> Void)?
 
@@ -38,6 +38,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         item.toolTip = "Show only items whose names contain this text"
         item.searchField.placeholderString = "Find in Folder"
         item.searchField.sendsSearchStringImmediately = true
+        item.searchField.delegate = self
         item.searchField.target = self
         item.searchField.action = #selector(searchChanged(_:))
         return item
@@ -76,6 +77,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentViewController = splitViewController
         configureToolbar(for: window)
         observeTransferQueue()
+        Self.configure(splitViewController.browseModeControl)
         splitViewController.content.onFilterCleared = { [weak self] in
             self?.searchItem.searchField.stringValue = ""
         }
@@ -101,7 +103,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     // MARK: - NSWindowDelegate
 
+    func windowDidMove(_ notification: Notification) { (NSApp.delegate as? AppDelegate)?.scheduleSessionSave() }
+    func windowDidEndLiveResize(_ notification: Notification) { (NSApp.delegate as? AppDelegate)?.scheduleSessionSave() }
+
     func windowWillClose(_ notification: Notification) {
+        splitViewController.cancelPendingWork()
         onWindowClose?()
     }
 
@@ -126,9 +132,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc private func toggleTransfers(_ sender: Any?) {
         if transfersPopover.isShown {
             transfersPopover.performClose(sender)
-        } else {
-            transfersPopover.show(relativeTo: transfersButton.bounds, of: transfersButton, preferredEdge: .maxY)
+        } else if !showTransfersPopover() {
+            TransfersWindowController.shared.show(sender)
         }
+    }
+
+    /// Shows the popover from the Transfers toolbar item, or returns false when there is
+    /// nowhere to show it from. The item may have been customised away and the toolbar
+    /// may be hidden; anchoring a popover to a view in no window raises an exception.
+    /// Anchored to the item rather than its button, so AppKit finds the right spot when
+    /// the item has been pushed into the overflow menu.
+    @discardableResult
+    private func showTransfersPopover() -> Bool {
+        guard let window, window.isVisible, let toolbar = window.toolbar, toolbar.isVisible,
+              let item = toolbar.items.first(where: { $0.itemIdentifier == ToolbarID.transfers }) else { return false }
+        transfersPopover.show(relativeTo: item)
+        return true
     }
 
     /// Reveal the queue when the key window's browser enqueues uploads.
@@ -136,7 +155,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         // The Transfers window already shows them; a popover on top would be noise.
         guard window?.isKeyWindow == true, !transfersPopover.isShown,
               TransfersWindowController.shared.window?.isVisible != true else { return }
-        transfersPopover.show(relativeTo: transfersButton.bounds, of: transfersButton, preferredEdge: .maxY)
+        showTransfersPopover()
     }
 
     private func configureToolbar(for window: NSWindow) {
@@ -150,6 +169,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     // MARK: - Find
+
+    func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        // Nothing to find in until a folder is open.
+        if item.action == #selector(focusSearch(_:)) { return splitViewController.content.location != nil }
+        return true
+    }
+
+    /// Down Arrow in the Find field goes to the results, as in the Finder.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === searchItem.searchField, selector == #selector(NSResponder.moveDown(_:)) else { return false }
+        return splitViewController.content.focusResults()
+    }
 
     @objc private func searchChanged(_ sender: NSSearchField) {
         splitViewController.content.filterText = sender.stringValue
@@ -168,6 +199,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     // MARK: - NSToolbarDelegate
+
+    private static func configure(_ control: NSSegmentedControl) {
+        control.setAccessibilityLabel("Browse layout")
+        control.setToolTip("View as List", forSegment: BrowseMode.list.rawValue)
+        control.setToolTip("View as Columns", forSegment: BrowseMode.columns.rawValue)
+    }
+
+    /// What the view switcher becomes in the overflow menu.
+    private func viewModeMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: "View")
+        menu.addItem(withTitle: "as List", action: #selector(BrowserSplitViewController.showAsList(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "as Columns", action: #selector(BrowserSplitViewController.showAsColumns(_:)), keyEquivalent: "")
+        menu.items.forEach { $0.target = splitViewController }
+        item.submenu = menu
+        return item
+    }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, .flexibleSpace, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector]
@@ -217,15 +265,24 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             item.label = "View"
             item.toolTip = "Switch between List and Columns"
-            item.view = splitViewController.browseModeControl
+            // `flag` is false when the customisation palette wants something to show. A
+            // view lives in one place at a time, so giving the palette the live control
+            // would take it out of the window's own toolbar.
+            item.view = flag ? splitViewController.browseModeControl : BrowserSplitViewController.makeBrowseModeControl()
+            item.menuFormRepresentation = viewModeMenuItem()
             return item
         case ToolbarID.search:
+            guard flag else {
+                let item = NSSearchToolbarItem(itemIdentifier: itemIdentifier)
+                item.label = "Find"
+                return item
+            }
             return searchItem
         case ToolbarID.transfers:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             item.label = "Transfers"
             item.toolTip = "Transfers"
-            item.view = transfersButton
+            item.view = flag ? transfersButton : TransfersToolbarButton(frame: transfersButton.frame)
             let menuItem = NSMenuItem(title: "Transfers", action: #selector(toggleTransfers(_:)), keyEquivalent: "")
             menuItem.target = self
             item.menuFormRepresentation = menuItem

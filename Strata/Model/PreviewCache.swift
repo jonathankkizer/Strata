@@ -22,7 +22,7 @@ enum PreviewCache {
     /// shows the file name as the panel title. The directory is a digest so that two
     /// blobs called `data.csv` in different containers cannot collide, and so a key
     /// containing characters the filesystem dislikes never reaches a path component.
-    static func relativePath(account: String, container: String, object: StorageObject) -> String {
+    static func relativePath(account: String, container: String, object: StorageObject, preferredExtension: String? = nil) -> String {
         // The etag changes on every write, so including it means an updated blob
         // misses the cache and re-fetches. Size and modification date stand in when
         // a provider does not supply one.
@@ -32,7 +32,9 @@ enum PreviewCache {
         let digest = SHA256.hash(data: Data(identity.utf8))
         let folder = digest.map { String(format: "%02x", $0) }.joined().prefix(16)
 
-        let fileName = DownloadPlanning.fileName(forKey: object.key)
+        // A name with no extension borrows one from the content type, or Quick Look has
+        // nothing to choose a previewer by and shows a blank document icon.
+        let fileName = DownloadPlanning.fileName(forKey: object.key, preferredExtension: preferredExtension)
         return "\(folder)/\(fileName)"
     }
 

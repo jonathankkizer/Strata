@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 extension StorageObject {
@@ -29,6 +30,14 @@ extension StorageObject {
     /// reads in order.
     var kindDescription: String {
         if isPrefix { return "Folder" }
-        return utType.localizedDescription ?? contentType ?? "Document"
+        // Sorting a big folder by Kind asks this millions of times, and the system takes
+        // its time answering. There are only ever a few dozen different answers.
+        let lookup = "\(contentType ?? "")\u{0}\((key as NSString).pathExtension)"
+        if let known = Self.kinds.withLock({ $0[lookup] }) { return known }
+        let kind = utType.localizedDescription ?? contentType ?? "Document"
+        Self.kinds.withLock { $0[lookup] = kind }
+        return kind
     }
+
+    private static let kinds = OSAllocatedUnfairLock(initialState: [String: String]())
 }

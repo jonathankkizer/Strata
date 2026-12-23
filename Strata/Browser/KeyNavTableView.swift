@@ -14,6 +14,14 @@ final class KeyNavTableView: NSTableView {
     /// Space — Quick Look the selection, as in the Finder.
     var onSpace: (() -> Void)?
 
+    /// The table was clicked, after any change of selection.
+    var onClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        onClick?()
+    }
+
     private static let downArrow = String(UnicodeScalar(NSDownArrowFunctionKey)!)
     private static let leftArrow = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
     private static let rightArrow = String(UnicodeScalar(NSRightArrowFunctionKey)!)

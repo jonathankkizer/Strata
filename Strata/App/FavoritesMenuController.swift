@@ -43,7 +43,7 @@ final class FavoritesMenuController: NSObject, NSMenuDelegate {
             item.tag = Self.tag
             item.representedObject = favorite.id
             item.target = nil   // routed via the responder chain to the key window
-            item.toolTip = "\(favorite.account) — \(favorite.location.path)"
+            item.toolTip = "\(favorite.account.qualifiedName) — \(favorite.location.path)"
             menu.insertItem(item, at: index)
             index += 1
         }

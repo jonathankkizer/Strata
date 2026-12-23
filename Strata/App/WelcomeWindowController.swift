@@ -103,6 +103,10 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             // Room for the footer row.
             columns.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -44),
             left.widthAnchor.constraint(equalToConstant: 350),
+            // Aligned to the top, neither is stretched on its own, and the list, which
+            // has no height to ask for, came out with none.
+            left.heightAnchor.constraint(equalTo: columns.heightAnchor),
+            right.heightAnchor.constraint(equalTo: columns.heightAnchor),
         ])
     }
 
@@ -194,6 +198,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         heading.textColor = .secondaryLabelColor
 
         favoritesTable.headerView = nil
+        favoritesTable.setAccessibilityLabel("Saved Places")
         favoritesTable.backgroundColor = .clear
         favoritesTable.rowSizeStyle = .custom
         favoritesTable.rowHeight = 44
@@ -255,6 +260,9 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 46, left: 12, bottom: 24, right: 28)
+        stack.distribution = .fill
+        heading.setContentHuggingPriority(.required, for: .vertical)
+        container.setContentHuggingPriority(.init(1), for: .vertical)
         stack.translatesAutoresizingMaskIntoConstraints = false
         return stack
     }

@@ -49,8 +49,8 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     /// A saved place was chosen. The coordinator decides whether that means
     /// reconnecting to another account first.
     var onSelectFavorite: ((Favorite) -> Void)?
-    /// Files were dropped onto a saved place: upload them there.
-    var onDropFiles: (([URL], Favorite) -> Void)?
+    /// Files were dropped onto a saved place or a container: upload them there.
+    var onDropFiles: (([URL], BrowserLocation) -> Void)?
     /// The account currently connected, so dragged-in folders can be attributed and
     /// drops onto other accounts' favorites refused.
     var currentAccount: ProviderAccount?
@@ -87,7 +87,8 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         // Accept places dragged in from the browse surfaces (and from the container
         // list), plus files dropped onto a saved place to upload there.
         outlineView.registerForDraggedTypes([.strataLocation, .fileURL])
-        outlineView.setDraggingSourceOperationMask(.copy, forLocal: true)
+        // Copy to save a place, move to reorder the ones already saved.
+        outlineView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
 
         scrollView.documentView = outlineView
         scrollView.hasVerticalScroller = true
@@ -279,33 +280,55 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         proposedItem item: Any?,
         proposedChildIndex index: Int
     ) -> NSDragOperation {
-        // Files onto a saved place: upload there. Only "on" a row, and only for the
-        // account we are actually connected to.
+        // Files onto a saved place or a container: upload there. Only "on" a row, and
+        // only for the account we are actually connected to.
         if let urls = fileURLs(on: info.draggingPasteboard), !urls.isEmpty {
-            guard index == NSOutlineViewDropOnItemIndex,
-                  let node = item as? SidebarFavoriteNode,
-                  node.favorite.account == currentAccount else { return [] }
+            guard index == NSOutlineViewDropOnItemIndex, uploadLocation(for: item) != nil else { return [] }
             return .copy
         }
 
         guard let drag = LocationDrag.read(from: info.draggingPasteboard) else { return [] }
+        if drag.favoriteID == nil,
+           FavoritesStore.shared.contains(account: drag.account, location: drag.location) { return [] }
 
-        // A place, dropped anywhere in (or on) the Favorites section.
-        let intoFavorites = (item as? SidebarGroup)?.kind == .favorites
-            || item is SidebarFavoriteNode
-            || item == nil
-        guard intoFavorites else { return [] }
-
-        // Reordering an existing favorite needs a gap to land in, not a row to land on.
-        if drag.favoriteID != nil {
-            guard index != NSOutlineViewDropOnItemIndex else { return [] }
-            outlineView.setDropItem(favoritesGroup, dropChildIndex: index)
-            return .move
+        // With nothing saved yet there's no Favorites section to aim at, so the top of
+        // the sidebar stands in for it.
+        if favoritesGroup.children.isEmpty {
+            outlineView.setDropItem(nil, dropChildIndex: 0)
+            return .copy
         }
+        guard let gap = favoritesGap(for: item, childIndex: index) else { return [] }
+        outlineView.setDropItem(favoritesGroup, dropChildIndex: gap)
+        return drag.favoriteID == nil ? .copy : .move
+    }
 
-        if FavoritesStore.shared.contains(account: drag.account, location: drag.location) { return [] }
-        outlineView.setDropItem(favoritesGroup, dropChildIndex: index)
-        return .copy
+    /// Where among the favorites a place held over `item` would go; nil outside the
+    /// section. Over a row it goes in front of that row, so there's no dead zone between
+    /// one gap and the next.
+    private func favoritesGap(for item: Any?, childIndex index: Int) -> Int? {
+        let end = favoritesGroup.children.count
+        switch item {
+        case nil:
+            return end
+        case let group as SidebarGroup where group.kind == .favorites:
+            return index == NSOutlineViewDropOnItemIndex ? end : index
+        case let node as SidebarFavoriteNode:
+            return favoritesGroup.children.firstIndex(of: node)
+        default:
+            return nil
+        }
+    }
+
+    /// Where files dropped on a sidebar row go; nil for a row that can't take them.
+    private func uploadLocation(for item: Any?) -> BrowserLocation? {
+        switch item {
+        case let node as SidebarFavoriteNode where node.favorite.account == currentAccount:
+            return node.favorite.location
+        case let node as SidebarContainerNode:
+            return BrowserLocation(container: node.container.name, prefix: "")
+        default:
+            return nil
+        }
     }
 
     func outlineView(
@@ -314,9 +337,9 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         item: Any?,
         childIndex index: Int
     ) -> Bool {
-        if let urls = fileURLs(on: info.draggingPasteboard), !urls.isEmpty,
-           let node = item as? SidebarFavoriteNode {
-            onDropFiles?(urls, node.favorite)
+        if let urls = fileURLs(on: info.draggingPasteboard), !urls.isEmpty {
+            guard let location = uploadLocation(for: item) else { return false }
+            onDropFiles?(urls, location)
             return true
         }
 
@@ -380,6 +403,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     private func beginRenaming(row: Int) {
         guard outlineView.item(atRow: row) is SidebarFavoriteNode else { return }
+        outlineView.scrollRowToVisible(row)
         guard let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView,
               let field = cell.textField else { return }
         view.window?.makeFirstResponder(field)
@@ -389,12 +413,11 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     // MARK: - Cells
 
     private func groupCell(text: String) -> NSTableCellView {
-        let cell = makeCell(identifier: "group")
+        let cell = makeCell(identifier: "group", hasImage: false)
         cell.textField?.font = .systemFont(ofSize: 11, weight: .semibold)
         cell.textField?.textColor = .secondaryLabelColor
         cell.textField?.stringValue = text
         cell.textField?.isEditable = false
-        cell.imageView?.isHidden = true
         return cell
     }
 
@@ -405,7 +428,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         cell.textField?.stringValue = text
         cell.textField?.isEditable = false
         cell.imageView?.isHidden = false
-        cell.imageView?.image = NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Container")
+        cell.imageView?.image = NSImage(systemSymbolName: "shippingbox", accessibilityDescription: containerNoun(currentAccount))
         cell.imageView?.contentTintColor = .secondaryLabelColor
         return cell
     }
@@ -422,7 +445,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         // A whole container keeps the box icon it has in the list below; a folder
         // inside one gets the real Finder folder.
         if favorite.isContainerRoot {
-            cell.imageView?.image = NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Container")
+            cell.imageView?.image = NSImage(systemSymbolName: "shippingbox", accessibilityDescription: containerNoun(favorite.account))
             cell.imageView?.contentTintColor = .secondaryLabelColor
         } else {
             let icon = NSWorkspace.shared.icon(for: .folder)
@@ -434,7 +457,12 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         return cell
     }
 
-    private func makeCell(identifier: String) -> NSTableCellView {
+    /// "Bucket" on S3, "Container" on Azure.
+    private func containerNoun(_ account: ProviderAccount?) -> String {
+        (account?.kind.containerNoun ?? "container").capitalized
+    }
+
+    private func makeCell(identifier: String, hasImage: Bool = true) -> NSTableCellView {
         let id = NSUserInterfaceItemIdentifier(identifier)
         if let reused = outlineView.makeView(withIdentifier: id, owner: self) as? NSTableCellView {
             return reused
@@ -447,15 +475,25 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         textField.drawsBackground = false
         textField.focusRingType = .none
 
+        let cell = NSTableCellView()
+        cell.identifier = id
+        cell.addSubview(textField)
+        cell.textField = textField
+        NSLayoutConstraint.activate([
+            textField.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            textField.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        guard hasImage else {
+            // A heading lines up with the icons below it, not with their names.
+            textField.leadingAnchor.constraint(equalTo: cell.leadingAnchor).isActive = true
+            return cell
+        }
+
         let imageView = NSImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.setContentHuggingPriority(.required, for: .horizontal)
 
-        let cell = NSTableCellView()
-        cell.identifier = id
         cell.addSubview(imageView)
-        cell.addSubview(textField)
-        cell.textField = textField
         cell.imageView = imageView
 
         NSLayoutConstraint.activate([
@@ -463,8 +501,6 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
             imageView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             imageView.widthAnchor.constraint(equalToConstant: 16),
             textField.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 5),
-            textField.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
-            textField.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }

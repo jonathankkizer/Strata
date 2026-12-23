@@ -12,15 +12,19 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     let inspector = InspectorViewController()
 
     /// List/Columns switcher; the window controller hosts it in the toolbar.
-    let browseModeControl = NSSegmentedControl(
-        images: [
-            NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "List") ?? NSImage(),
-            NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Columns") ?? NSImage(),
-        ],
-        trackingMode: .selectOne,
-        target: nil,
-        action: nil
-    )
+    let browseModeControl = BrowserSplitViewController.makeBrowseModeControl()
+
+    static func makeBrowseModeControl() -> NSSegmentedControl {
+        NSSegmentedControl(
+            images: [
+                NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "List") ?? NSImage(),
+                NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "Columns") ?? NSImage(),
+            ],
+            trackingMode: .selectOne,
+            target: nil,
+            action: nil
+        )
+    }
 
     /// Whether this window restores the last browsed folder on launch. Only the first
     /// window does; ⌘N should open a fresh view of the account, not a second copy of
@@ -29,7 +33,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     private var provider: (any StorageProvider)?
     private var currentContainerName: String?
-    private var refreshedCompletions = Set<UUID>()
+    /// Transfers whose ending this window has already taken into account.
+    private var seenCompletions = Set<UUID>()
+    /// Keys uploaded since the listing was last brought up to date.
+    private var uploadedKeys: [String] = []
+    private var refreshAfterUploads: Task<Void, Never>?
+    private var connectTask: Task<Void, Never>?
     private let quickLook = QuickLookController()
 
     private var history = BrowserHistory()
@@ -119,10 +128,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         sidebar.onSelectFavorite = { [weak self] favorite in
             self?.goToFavorite(favorite)
         }
-        sidebar.onDropFiles = { [weak self] urls, favorite in
-            // Dropping files on a saved place uploads them there, wherever the
-            // browser happens to be pointed.
-            self?.startUpload(sources: urls, to: favorite.location)
+        sidebar.onDropFiles = { [weak self] urls, location in
+            // Dropping files on a saved place or a container uploads them there,
+            // wherever the browser happens to be pointed.
+            self?.startUpload(sources: urls, to: location)
         }
 
         content.onDropFiles = { [weak self] urls, location in
@@ -149,13 +158,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         browseModeControl.target = self
         browseModeControl.action = #selector(switchBrowseMode(_:))
-        browseModeControl.setAccessibilityLabel("Browse layout")
-        browseModeControl.setToolTip("View as List", forSegment: BrowseMode.list.rawValue)
-        browseModeControl.setToolTip("View as Columns", forSegment: BrowseMode.columns.rawValue)
         inspector.view.setAccessibilityLabel("Inspector")
         // Restore the last-used browse layout (List/Columns) from the previous launch.
         setBrowseMode(BrowseMode(rawValue: StrataDefaults.browseMode) ?? .list)
 
+        // Whatever finished before this window opened is already in what it will list.
+        seenCompletions = Set(TransferQueue.shared.transfers.filter { $0.state == .completed }.map(\.id))
         NotificationCenter.default.addObserver(self, selector: #selector(transferQueueChanged), name: .transferQueueDidChange, object: nil)
     }
 
@@ -220,7 +228,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     }
 
     @objc func refreshListing(_ sender: Any?) {
-        content.reload()
+        // With no containers to show, the connection is what needs trying again.
+        if let account, sidebar.containers.isEmpty {
+            connect(account: account, restoring: pendingRestoreLocation)
+        } else {
+            content.reload()
+        }
     }
 
     @objc func switchBrowseMode(_ sender: NSSegmentedControl) {
@@ -278,7 +291,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(navigateToEnclosingFolder(_:)):
-            return content.canNavigateUp
+            // While text is being edited, ⌘↑ means "go to the start".
+            return content.canNavigateUp && !isEditingText
         case #selector(openSelection(_:)):
             // One folder to go into, or any number of blobs to download.
             let selection = content.selection
@@ -311,8 +325,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             // though downloading one is not yet.
             // ⌘⌫ also means "delete to the start of the line". While text is being edited
             // (the Find field, a favorite's name) it belongs to the text.
-            if let editor = view.window?.firstResponder as? NSText, editor.isEditable { return false }
-            return provider != nil && !content.selection.isEmpty
+            return provider != nil && !content.selection.isEmpty && !isEditingText
         case #selector(toggleQuickLook(_:)):
             if let menuItem = item as? NSMenuItem {
                 menuItem.title = quickLook.isPreviewing ? "Close Quick Look" : "Quick Look"
@@ -342,6 +355,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         default:
             return true
         }
+    }
+
+    private var isEditingText: Bool {
+        (view.window?.firstResponder as? NSText)?.isEditable ?? false
     }
 
     // MARK: - Upload
@@ -701,10 +718,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // Moving between containers has to move the sidebar selection too, or the
         // sidebar would claim you are somewhere you are not.
         if location.container != currentContainerName {
-            currentContainerName = location.container
-            sidebar.select(StorageContainer(name: location.container))
+            navigate(toTyped: location)
+        } else {
+            content.location = location
         }
-        content.location = location
     }
 
     /// ⇧⌘G — type a path to jump straight there.
@@ -793,18 +810,49 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         content.setSort(key)
     }
 
-    /// Refresh the listing when a transfer finishes into the location on screen.
+    /// Notes uploads that finish into this account, so the listing can catch up.
+    /// Downloads change nothing that's on screen.
     @objc private func transferQueueChanged() {
-        guard let location = content.location else { return }
-        var shouldReload = false
         for transfer in TransferQueue.shared.transfers
-        where transfer.state == .completed && !refreshedCompletions.contains(transfer.id) {
-            refreshedCompletions.insert(transfer.id)
-            if transfer.container.name == location.container, transfer.key.hasPrefix(location.prefix) {
-                shouldReload = true
+        where transfer.state == .completed && seenCompletions.insert(transfer.id).inserted {
+            if transfer.direction == .upload, transfer.provider.account == account,
+               transfer.container.name == content.location?.container {
+                uploadedKeys.append(transfer.key)
             }
         }
-        if shouldReload { content.reload() }
+        if !uploadedKeys.isEmpty { scheduleRefreshAfterUploads() }
+    }
+
+    /// One refresh for a batch: when its last upload lands, or every few seconds while a
+    /// long one runs. Listing the folder again after each of a thousand files costs a
+    /// request (and a redraw) apiece.
+    private func scheduleRefreshAfterUploads() {
+        guard refreshAfterUploads == nil else { return }
+        refreshAfterUploads = Task { @MainActor [weak self] in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, !Task.isCancelled else { return }
+                let stillUploading = TransferQueue.shared.transfers.contains {
+                    $0.isActive && $0.direction == .upload && $0.provider.account == self.account
+                }
+                if !stillUploading { break }
+            }
+            guard let self else { return }
+            let keys = self.uploadedKeys
+            self.uploadedKeys = []
+            self.refreshAfterUploads = nil
+            self.content.reload(showing: keys)
+        }
+    }
+
+    /// The window is closing: stop listing, connecting and previewing for it. Transfers
+    /// belong to the queue and carry on.
+    func cancelPendingWork() {
+        connectToken += 1
+        connectTask?.cancel()
+        refreshAfterUploads?.cancel()
+        content.cancelLoading()
+        if quickLook.isPreviewing { quickLook.close() }
     }
 
     private func lastComponent(_ key: String) -> String {
@@ -820,6 +868,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     func connect(account: ProviderAccount, restoring location: BrowserLocation? = nil) {
         connectToken += 1
         let token = connectToken
+        connectTask?.cancel()
+        refreshAfterUploads?.cancel()
+        refreshAfterUploads = nil
+        uploadedKeys = []
         // Asked to open something before the window first appeared: that wins over the
         // automatic reconnect, which would otherwise replace it moments later.
         hasAttemptedReconnect = true
@@ -834,9 +886,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return
         }
         let provider = makeProvider(account)
+        if quickLook.isPreviewing { quickLook.close() }
         self.provider = provider
-        content.provider = provider
-        content.location = nil
+        currentContainerName = nil
+        content.reset(for: provider)
         sidebar.setContainers([])
         content.showMessage("Loading \(account.kind.containerNoun)s from \(account.name)…")
         self.account = account
@@ -846,10 +899,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         history.reset()
         StrataDefaults.lastAccount = account
 
-        Task { @MainActor in
+        connectTask = Task { @MainActor [weak self] in
             do {
                 let containers = try await provider.listContainers()
-                guard token == self.connectToken else { return }
+                guard let self, token == self.connectToken else { return }
                 self.sidebar.setContainers(containers)
                 // Prefer the container the user was last in; the saved container may
                 // no longer exist, in which case fall back to the first.
@@ -862,12 +915,15 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                     self.pendingRestoreLocation = nil
                     self.sidebar.select(first)
                 } else {
-                    self.content.showMessage("No \(account.kind.containerNoun)s in “\(account.name).”")
+                    self.content.showMessage("No \(account.kind.containerNoun)s in “\(account.name)”.")
                 }
             } catch {
-                guard token == self.connectToken else { return }
+                guard let self, token == self.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
-                self.content.showMessage("Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)")
+                self.content.showMessage(
+                    "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)",
+                    canTryAgain: true
+                )
             }
         }
     }
@@ -891,11 +947,16 @@ extension BrowserSplitViewController {
         MainActor.assumeIsolated {
             panel.dataSource = quickLook
             panel.delegate = quickLook
+            // Taking the panel over from another window: show this window's selection,
+            // rather than nothing.
+            if !quickLook.hasItem { refreshQuickLookForSelection() }
         }
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
+            // The window taking over may already have put itself in.
+            guard panel.dataSource === quickLook else { return }
             panel.dataSource = nil
             panel.delegate = nil
         }
