@@ -27,7 +27,7 @@ struct S3RESTClient: Sendable {
     /// How many parts of one upload go out at a time.
     let partParallelism: Int
 
-    private var signer: SigV4Signer { SigV4Signer(region: endpoint.region, service: "s3") }
+    var signer: SigV4Signer { SigV4Signer(region: endpoint.region, service: "s3") }
 
     init(
         endpoint: S3Endpoint,
@@ -509,12 +509,13 @@ struct S3RESTClient: Sendable {
     }
 
     func createMultipartUpload(bucket: String, key: String, contentType: String?) async throws -> String {
+        try await createMultipartUpload(bucket: bucket, key: key, headers: contentType.map { ["Content-Type": $0] } ?? [:])
+    }
+
+    func createMultipartUpload(bucket: String, key: String, headers: [String: String]) async throws -> String {
         guard let url = multipartURL(bucket: bucket, key: key, query: "uploads=") else {
             throw S3Error.malformedResponse
         }
-        var headers: [String: String] = [:]
-        if let contentType { headers["Content-Type"] = contentType }
-
         let data = try await perform(
             method: "POST",
             url: url,
@@ -560,7 +561,7 @@ struct S3RESTClient: Sendable {
         return etag
     }
 
-    private static func couldFollowLostReply(_ error: any Error) -> Bool {
+    static func couldFollowLostReply(_ error: any Error) -> Bool {
         if case S3Error.httpError(404, .some("NoSuchUpload"), _) = error { return true }
         return (error as? StorageProviderError) == .alreadyExists
     }
@@ -638,7 +639,7 @@ struct S3RESTClient: Sendable {
 
     // MARK: - Plumbing
 
-    private func multipartURL(bucket: String, key: String, query: String) -> URL? {
+    func multipartURL(bucket: String, key: String, query: String) -> URL? {
         guard let base = endpoint.objectURL(bucket: bucket, key: key),
               var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             return nil
@@ -647,7 +648,7 @@ struct S3RESTClient: Sendable {
         return components.url
     }
 
-    private enum RequestBody {
+    enum RequestBody {
         case data(Data)
         case file(URL)
     }
@@ -668,7 +669,7 @@ struct S3RESTClient: Sendable {
     }
 
     @discardableResult
-    private func perform(
+    func perform(
         method: String,
         url: URL,
         payload: SigV4Signer.Payload,
@@ -683,13 +684,32 @@ struct S3RESTClient: Sendable {
         // first. Everything else — including each part — is safe to send again.
         let createsUpload = method == "POST" && url.query(percentEncoded: true)?.hasPrefix("uploads") == true
         let policy = createsUpload ? RetryPolicy(maxAttempts: 1) : retryPolicy
-        return try await retryingOnceIfRejected {
-            try await policy.run {
-                try await performOnce(
-                    method: method, url: url, payload: payload, bucket: bucket,
-                    body: body, extraHeaders: extraHeaders,
-                    mayFailWithSuccessStatus: mayFailWithSuccessStatus, delegate: delegate
+        func send(_ headers: [String: String]) async throws -> (data: Data, response: HTTPURLResponse) {
+            try await retryingOnceIfRejected {
+                try await policy.run {
+                    try await performOnce(
+                        method: method, url: url, payload: payload, bucket: bucket,
+                        body: body, extraHeaders: headers,
+                        mayFailWithSuccessStatus: mayFailWithSuccessStatus, delegate: delegate
+                    )
+                }
+            }
+        }
+        do {
+            return try await send(extraHeaders)
+        } catch S3Error.httpError(501, _, _) where extraHeaders["If-None-Match"] != nil && endpoint.customHost != nil {
+            // Some S3-compatible services have never heard of the condition. Looking first
+            // leaves a gap for someone else to write in, but it's that or no uploads.
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw S3Error.malformedResponse }
+            components.percentEncodedQuery = nil
+            do {
+                _ = try await performOnce(
+                    method: "HEAD", url: components.url ?? url, payload: .empty, bucket: bucket,
+                    body: nil, extraHeaders: [:], mayFailWithSuccessStatus: false, delegate: nil
                 )
+                throw StorageProviderError.alreadyExists
+            } catch S3Error.httpError(404, _, _) {
+                return try await send(extraHeaders.filter { $0.key != "If-None-Match" })
             }
         }
     }
@@ -810,8 +830,13 @@ struct S3RESTClient: Sendable {
             // A 403, and not a permissions problem: the Mac's clock is off.
             return StorageProviderError.clockSkewed
         case "PreconditionFailed", "ConditionalRequestConflict":
-            // The only condition Strata sends is "unless something is there already".
-            return StorageProviderError.alreadyExists
+            // Strata sends two conditions: "unless something is there already", and, for a
+            // copy, "if the source is still the one I looked at".
+            let condition = S3ErrorXMLParser.element("Condition", in: body)?.lowercased() ?? ""
+            return condition.contains("copy-source") ? StorageProviderError.sourceChanged : StorageProviderError.alreadyExists
+        case "InvalidObjectState", "ObjectNotInActiveTierError":
+            // Archived, and also a 403: nothing to do with permissions.
+            return S3Error.httpError(status: status, code: code, message: S3ErrorXMLParser.message(in: body))
         case "NoSuchBucket":
             return S3Error.noSuchBucket(bucket ?? "")
         default:

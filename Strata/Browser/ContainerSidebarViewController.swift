@@ -69,6 +69,9 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     var onReselect: ((BrowserLocation) -> Void)?
     /// Files were dropped onto a saved place or a container: upload them there.
     var onDropFiles: (([URL], BrowserLocation) -> Void)?
+    /// Objects from elsewhere in Strata, dropped likewise.
+    var onDropObjects: (([ObjectDrag], BrowserLocation) -> Void)?
+    private let drop = StorageDrop()
     /// The account currently connected, so dragged-in folders can be attributed and
     /// drops onto other accounts' favorites refused.
     var currentAccount: ProviderAccount?
@@ -110,7 +113,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
         // Accept places dragged in from the browse surfaces (and from the container
         // list), plus files dropped onto a saved place to upload there.
-        outlineView.registerForDraggedTypes([.strataLocation, .fileURL])
+        outlineView.registerForDraggedTypes([.strataLocation] + StorageDrop.types)
         // Copy to save a place, move to reorder the ones already saved.
         outlineView.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
 
@@ -354,6 +357,10 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
             return .copy
         }
 
+        if let location = copyDestination(for: info, over: item, childIndex: index), let currentAccount {
+            return ObjectDrag.canDrop(drop.objects(in: info), at: location, in: currentAccount) ? .copy : []
+        }
+
         guard let drag = LocationDrag.read(from: info.draggingPasteboard) else { return [] }
         if drag.favoriteID == nil,
            FavoritesStore.shared.contains(account: drag.account, location: drag.location) { return [] }
@@ -386,6 +393,14 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         }
     }
 
+    /// Where objects dragged over a row would be copied to. A folder over the favorites is
+    /// being saved there instead, so only a container or bucket takes those.
+    private func copyDestination(for info: any NSDraggingInfo, over item: Any?, childIndex index: Int) -> BrowserLocation? {
+        guard index == NSOutlineViewDropOnItemIndex, ObjectDrag.isOn(info.draggingPasteboard) else { return nil }
+        if item is SidebarFavoriteNode, info.draggingPasteboard.availableType(from: [.strataLocation]) != nil { return nil }
+        return uploadLocation(for: item)
+    }
+
     /// Where files dropped on a sidebar row go; nil for a row that can't take them.
     private func uploadLocation(for item: Any?) -> BrowserLocation? {
         switch item {
@@ -407,6 +422,13 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         if let urls = fileURLs(on: info.draggingPasteboard), !urls.isEmpty {
             guard let location = uploadLocation(for: item) else { return false }
             onDropFiles?(urls, location)
+            return true
+        }
+
+        if let location = copyDestination(for: info, over: item, childIndex: index), let currentAccount {
+            let objects = drop.objects(in: info)
+            guard ObjectDrag.canDrop(objects, at: location, in: currentAccount) else { return false }
+            onDropObjects?(objects, location)
             return true
         }
 

@@ -23,6 +23,10 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
         let pathText: String
         /// The shareable blob URL, for targets that want a link.
         let url: URL?
+        /// For a drop or paste elsewhere in Strata, which copies it there.
+        let drag: ObjectDrag
+        /// Folders only: for the sidebar, which saves it as a favorite.
+        let place: LocationDrag?
     }
 
     let payload: Payload
@@ -34,9 +38,7 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
         self.delegate = delegate
     }
 
-    /// Builds the promise for one blob, or nil for a folder — recursive prefix
-    /// download is a separate feature, and promising a directory we cannot yet
-    /// produce would be worse than not offering the drag at all.
+    /// Builds the promise for a blob, or for a folder and everything under it.
     /// - Parameter pathText: overrides the plain-text representation. Copy uses this
     ///   to put every selected path on the first item, so single-string paste targets
     ///   receive the whole selection rather than just one line.
@@ -46,21 +48,21 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
         in container: StorageContainer,
         provider: any StorageProvider,
         pathText: String? = nil
-    ) -> BlobFilePromiseProvider? {
-        guard !object.isPrefix else { return nil }
-        let type = BlobIcon.utType(for: object)
+    ) -> BlobFilePromiseProvider {
+        let type = object.isPrefix ? UTType.folder : BlobIcon.utType(for: object)
         var key = object.key
         if key.hasSuffix("/") { key.removeLast() }
         let payload = Payload(
             object: object,
             container: container,
             provider: provider,
-            fileName: DownloadPlanning.fileName(
-                forKey: object.key,
-                preferredExtension: type.preferredFilenameExtension
-            ),
+            fileName: DownloadPlanning.localName(for: object),
             pathText: pathText ?? "\(container.name)/\(key)",
-            url: provider.objectURL(forKey: object.key, in: container)
+            url: object.isPrefix ? nil : provider.objectURL(forKey: object.key, in: container),
+            drag: ObjectDrag(account: provider.account, container: container.name, object: object),
+            place: object.isPrefix ? LocationDrag(
+                account: provider.account, location: BrowserLocation(container: container.name, prefix: object.key)
+            ) : nil
         )
         return BlobFilePromiseProvider(
             payload: payload,
@@ -77,7 +79,8 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
 
     override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
         var types = super.writableTypes(for: pasteboard)
-        types.append(.string)
+        types += [.string, .strataObject]
+        if payload.place != nil { types.append(.strataLocation) }
         if payload.url != nil { types.append(.URL) }
         return types
     }
@@ -88,6 +91,10 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
             return payload.pathText
         case .URL:
             return payload.url?.absoluteString
+        case .strataObject:
+            return payload.drag.data
+        case .strataLocation:
+            return payload.place.flatMap { try? JSONEncoder().encode($0) }
         default:
             return super.pasteboardPropertyList(forType: type)
         }
@@ -98,7 +105,7 @@ final class BlobFilePromiseProvider: NSFilePromiseProvider, @unchecked Sendable 
         pasteboard: NSPasteboard
     ) -> NSPasteboard.WritingOptions {
         switch type {
-        case .string, .URL:
+        case .string, .URL, .strataObject, .strataLocation:
             // Available immediately; only the file itself is promised.
             return []
         default:
@@ -152,6 +159,14 @@ final class BlobFilePromiseDelegate: NSObject, NSFilePromiseProviderDelegate, @u
         // The destination URL is chosen by the drop receiver (Finder has already
         // resolved any name collision), so the file is written exactly there.
         Task { @MainActor in
+            if payload.object.isPrefix {
+                do {
+                    try await FolderDownload.start(payload.object, in: payload.container, provider: payload.provider, to: url) { handler.value($0) }
+                } catch {
+                    handler.value(error)
+                }
+                return
+            }
             TransferQueue.shared.enqueueDownload(
                 object: payload.object,
                 container: payload.container,

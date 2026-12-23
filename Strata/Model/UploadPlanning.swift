@@ -1,13 +1,18 @@
 import Foundation
 import UniformTypeIdentifiers
 
-struct PlannedUpload: Sendable {
+struct PlannedUpload: PlannedWrite {
     let url: URL
     var key: String
     var plan: UploadPlan
     let contentType: String?
     /// The key prefix of the dropped folder this came from; nil for a loose file.
     var root: String?
+
+    var replacesExisting: Bool {
+        get { plan.replacesExisting }
+        set { plan.replacesExisting = newValue }
+    }
 }
 
 /// What a folder upload leaves out, so that it can say so. A backup that quietly misses

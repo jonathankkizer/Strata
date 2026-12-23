@@ -22,7 +22,21 @@ enum ProviderFactory {
             let profile = AWSConfigFile.profilesOnDisk().first { $0.name == account.name }
             return S3Provider(
                 profile: account.name,
-                region: profile?.region ?? "us-east-1"
+                region: profile?.region ?? "us-east-1",
+                // Set for a profile that isn't for AWS at all. Its keys would mean nothing
+                // there, so ignoring it could only fail.
+                customHost: profile?.endpointURL
+            )
+        case .s3Compatible:
+            // A saved place can outlive the service it names, say after restoring
+            // somebody's preferences. The host can't resolve, so connecting says so rather
+            // than sending this name's credentials to AWS.
+            let service = S3ServiceStore().service(named: account.name)
+            return S3Provider(
+                profile: service?.profile ?? account.name,
+                region: service?.region ?? "us-east-1",
+                customHost: service?.endpoint ?? URL(string: "https://unknown-service.invalid")!,
+                serviceName: account.name
             )
         }
     }

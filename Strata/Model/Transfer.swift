@@ -8,11 +8,16 @@ enum TransferState: Sendable, Equatable {
     case failed(String)
 }
 
-/// Which way the bytes move. Uploads carry an `UploadPlan` (and therefore a
-/// predicted storage event); downloads do not, because reads emit no event.
+/// Which way the bytes move. Uploads and copies write, and so carry a plan and the storage
+/// event it predicts; downloads do not, because reads emit no event.
 enum TransferDirection: Sendable, Equatable {
     case upload
     case download
+    /// From one key to another. Its `key`, `container` and `provider` are where it's going.
+    case copy
+
+    /// Whether finishing one changes what's in a bucket.
+    var writes: Bool { self != .download }
 }
 
 extension Notification.Name {
@@ -63,6 +68,15 @@ final class TransferItem {
 
     /// What earlier attempts got onto the service (uploads) or down to disk
     /// (downloads), so Retry carries on from there. Kept for the item's life.
+    /// Copies only.
+    let copier: ObjectCopier?
+    /// Copies only: what the source was when it was copied, so that Retry on a rename that
+    /// stopped halfway finishes the job instead of finding its own copy in the way.
+    var copiedOriginal: ObjectMetadata?
+
+    /// Whether the service does the work itself, so that it costs this Mac nothing.
+    var isServerSide: Bool { copier.map { !$0.isRelayed } ?? false }
+
     let uploadResume = UploadResumeState()
     let downloadResume = DownloadResumeState()
 
@@ -92,6 +106,23 @@ final class TransferItem {
         self.provider = provider
         self.byteCount = plan.byteCount
         self.predictedEvent = plan.predictedEvent
+        self.copier = nil
+    }
+
+    /// A copy, or half of a rename.
+    init(copier: ObjectCopier, byteCount: Int64, contentType: String?, destination: String) {
+        direction = .copy
+        localURL = FileManager.default.temporaryDirectory
+        fileName = CopyPlanning.name(of: copier.key)
+        key = copier.key
+        container = copier.container
+        self.destination = destination
+        self.contentType = contentType
+        plan = nil
+        provider = copier.destination
+        self.byteCount = byteCount
+        predictedEvent = CopyPlan(byteCount: byteCount, target: .default(for: copier.destination.kind), isRelayed: copier.isRelayed).predictedEvent
+        self.copier = copier
     }
 
     /// A download: `key` in `container` → `destinationURL` on disk.
@@ -114,6 +145,7 @@ final class TransferItem {
         self.provider = provider
         self.byteCount = byteCount
         self.predictedEvent = nil
+        self.copier = nil
     }
 
     /// Reports the ending once: a retry must not signal a waiting file promise twice.

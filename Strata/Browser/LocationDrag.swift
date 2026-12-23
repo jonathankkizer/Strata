@@ -1,9 +1,8 @@
 import AppKit
 
 extension NSPasteboard.PasteboardType {
-    /// A place inside Strata, dragged to the Favorites section. Private to the app —
-    /// dragging a folder to the Finder is meaningless until recursive download
-    /// exists, and this type deliberately gives other apps nothing to accept.
+    /// A place inside Strata, dragged to the Favorites section. Private to the app; other
+    /// apps take the file promise a folder also carries.
     static let strataLocation = NSPasteboard.PasteboardType("com.kizersolutions.strata.location")
 }
 
@@ -29,8 +28,7 @@ struct LocationDrag: Codable, Sendable, Equatable {
 
     // MARK: - Pasteboard
 
-    /// A pasteboard item carrying just this drag. Folders offer no other
-    /// representation, so the drag is only accepted inside Strata.
+    /// A pasteboard item carrying just this drag, as a favorite in the sidebar does.
     func pasteboardItem() -> NSPasteboardItem {
         let item = NSPasteboardItem()
         write(to: item)

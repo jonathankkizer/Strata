@@ -164,8 +164,8 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     var objectURL: ((StorageObject) -> URL?)?
     /// Builds the drag-out file promise for an object (provider-supplied).
     var makePromise: ((StorageObject) -> BlobFilePromiseProvider?)?
-    /// Builds the sidebar drag payload for a folder (provider-supplied).
-    var makeLocationDrag: ((StorageObject) -> NSPasteboardItem?)?
+    /// The account connected to, for deciding what can be dropped here.
+    var account: (() -> ProviderAccount?)?
     /// The trailing divider was grabbed — the widths as they stand now are what the
     /// drag's deltas are measured against.
     var onResizeBegan: (() -> Void)?
@@ -265,7 +265,7 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         // Shift- and ⌘-click select several, as in the Finder. Only a single folder
         // opens the next column; several things selected just stay selected.
         tableView.allowsMultipleSelection = true
-        tableView.registerForDraggedTypes([.fileURL])
+        tableView.registerForDraggedTypes(StorageDrop.types)
         tableView.dataSource = self
         tableView.delegate = self
         tableView.focusRingType = .none
@@ -275,7 +275,11 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         tableView.onSpace = { [weak self] in self?.onSpace?() }
         tableView.onClick = { [weak self] in self?.onClick?() }
 
-        // Blobs drag out to Finder; folders drag to the sidebar. Same as the list.
+        tableView.onReturn = { [weak self] in
+            NSApp.sendAction(#selector(BrowserSplitViewController.renameSelection(_:)), to: nil, from: self)
+        }
+
+        // Rows drag out to the Finder and to anywhere else in Strata. Same as the list.
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
         tableView.setDraggingSourceOperationMask(.copy, forLocal: true)
         // Named for its folder: there can be half a dozen of these side by side.
@@ -417,8 +421,23 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         tableView.scrollRowToVisible(0)
     }
 
+    /// Every rebuild of the rows goes through here, so that a name being typed never ends up
+    /// applied to whatever row takes its place.
     func reloadTable() {
+        rename.cancel()
         tableView.reloadData()
+    }
+
+    // MARK: - Rename
+
+    private let rename = InlineRename()
+
+    func beginRename(_ object: StorageObject, commit: @escaping (String) -> Bool) -> Bool {
+        guard let row = items.firstIndex(where: { $0.key == object.key }) else { return false }
+        tableView.scrollRowToVisible(row)
+        guard let field = (tableView.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)?.textField else { return false }
+        rename.begin(in: field, table: tableView, isFolder: object.isPrefix, commit: commit)
+        return true
     }
 
     // MARK: - NSTableViewDataSource
@@ -464,27 +483,35 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         onSelectionChange?(selectedObjects)
     }
 
-    // MARK: Drops from the Finder
+    // MARK: Drops
 
     /// Called with the dropped files and where they should go.
     var onDropFiles: (([URL], BrowserLocation) -> Void)?
+    /// The same for objects from elsewhere in Strata.
+    var onDropObjects: (([ObjectDrag], BrowserLocation) -> Void)?
+    private let drop = StorageDrop()
+
+    /// Onto a folder row: that folder. Anywhere else: this column's folder.
+    private func destination(row: Int, operation: NSTableView.DropOperation) -> BrowserLocation {
+        guard operation == .on, items.indices.contains(row), items[row].isPrefix else { return location }
+        return BrowserLocation(container: location.container, prefix: items[row].key)
+    }
 
     func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-        guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
-        // Onto a folder row: that folder. Anywhere else: this column's folder.
-        if !(dropOperation == .on && row >= 0 && row < items.count && items[row].isPrefix) {
-            tableView.setDropRow(-1, dropOperation: .on)
-        }
-        return .copy
+        let destination = destination(row: row, operation: dropOperation)
+        if destination == location { tableView.setDropRow(-1, dropOperation: .on) }
+        return drop.isAccepted(info, at: destination, account: account?()) ? .copy : []
     }
 
     func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
-        guard let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              !urls.isEmpty else { return false }
-        let destination = dropOperation == .on && row >= 0 && row < items.count && items[row].isPrefix
-            ? BrowserLocation(container: location.container, prefix: items[row].key)
-            : location
-        onDropFiles?(urls, destination)
+        let destination = destination(row: row, operation: dropOperation)
+        let files = StorageDrop.files(in: info)
+        if !files.isEmpty {
+            onDropFiles?(files, destination)
+            return true
+        }
+        guard drop.isAccepted(info, at: destination, account: account?()) else { return false }
+        onDropObjects?(drop.objects(in: info), destination)
         return true
     }
 
@@ -494,12 +521,10 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         return displayName(for: items[row])
     }
 
-    /// Blobs drag out as file promises; folders carry a location for the sidebar.
+    /// Rows drag out as file promises, a folder bringing everything in it.
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard row < items.count else { return nil }
-        let item = items[row]
-        if item.isPrefix { return makeLocationDrag?(item) }
-        return makePromise?(item)
+        return makePromise?(items[row])
     }
 
     // MARK: - Context menu
@@ -626,6 +651,9 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
 
     /// Files dropped onto a column, with the folder they were dropped into.
     var onDropFiles: (([URL], BrowserLocation) -> Void)?
+
+    /// Objects from elsewhere in Strata, dropped likewise.
+    var onDropObjects: (([ObjectDrag], BrowserLocation) -> Void)?
 
     /// Fired when the deepest browse location changes, so the shared path bar updates.
     var onLocationChange: ((BrowserLocation?) -> Void)?
@@ -919,6 +947,10 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         col.onDropFiles = { [weak self] urls, destination in
             self?.onDropFiles?(urls, destination)
         }
+        col.onDropObjects = { [weak self] objects, destination in
+            self?.onDropObjects?(objects, destination)
+        }
+        col.account = { [weak self] in self?.provider?.account }
         col.onEnter = { [weak self, weak col] in
             guard let self, let col else { return }
             self.enterChild(of: col)
@@ -939,13 +971,6 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         col.objectURL = { [weak self] object in
             guard let self, let provider = self.provider else { return nil }
             return provider.objectURL(forKey: object.key, in: StorageContainer(name: location.container))
-        }
-        col.makeLocationDrag = { [weak self] object in
-            guard let self, let provider = self.provider else { return nil }
-            return LocationDrag(
-                account: provider.account,
-                location: BrowserLocation(container: location.container, prefix: object.key)
-            ).pasteboardItem()
         }
         col.makePromise = { [weak self] object in
             guard let self, let provider = self.provider else { return nil }
@@ -1078,6 +1103,15 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         activeColumn?.forwardKeyDown(event)
     }
 
+    /// Edits a name in place. Right-clicked, that's the row clicked, selected or not.
+    func beginRename(commit: @escaping (StorageObject, String) -> Bool) -> Bool {
+        guard selection.count == 1, let object = selection.first, let column = activeColumn else { return false }
+        return column.beginRename(object) { commit(object, $0) }
+    }
+
+    /// Selected once the column it's in has been listed again.
+    var pendingSelectKey: String?
+
     func copyNames() { activeColumn?.copyName(of: selection) }
     func copyPaths() { activeColumn?.copyPath(of: selection) }
     func copyURLs() { activeColumn?.copyURL(of: selection) }
@@ -1091,7 +1125,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     /// list surface.
     @objc func copy(_ sender: Any?) {
         guard let col = activeColumn else { return }
-        let objects = col.selectedObjects
+        let objects = selection
         guard !objects.isEmpty else { return }
         let container = StorageContainer(name: col.location.container)
         let path: (StorageObject) -> String = { object in
@@ -1102,17 +1136,11 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         // The first item carries every path, so pasting as text gives the lot.
         let joinedPaths = objects.map(path).joined(separator: "\n")
 
-        let writers: [any NSPasteboardWriting] = objects.enumerated().map { index, object in
-            let text = index == 0 ? joinedPaths : path(object)
-            if let provider,
-               let promise = BlobFilePromiseProvider.make(
-                   for: object, in: container, provider: provider, pathText: text
-               ) {
-                return promise
-            }
-            let item = NSPasteboardItem()
-            item.setString(text, forType: .string)
-            return item
+        guard let provider else { return }
+        let writers = objects.enumerated().map { index, object in
+            BlobFilePromiseProvider.make(
+                for: object, in: container, provider: provider, pathText: index == 0 ? joinedPaths : path(object)
+            )
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(writers)
@@ -1137,6 +1165,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     private func clearColumns() {
         for col in columns { close(col) }
         columns.removeAll()
+        pendingSelectKey = nil
         location = nil
         reportSelection([])
     }
@@ -1316,7 +1345,14 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
                 col.reloadTable()
                 col.hideOverlays()
                 if objects.isEmpty { col.showEmptyLabel("Empty") }
-                let remaining = selectedKeys.intersection(col.items.map(\.key))
+                let listed = Set(col.items.map(\.key))
+                if let key = self.pendingSelectKey, listed.contains(key) {
+                    self.pendingSelectKey = nil
+                    self.isReselecting = false
+                    col.selectRow(for: key)
+                    return
+                }
+                let remaining = selectedKeys.intersection(listed)
                 if remaining.isEmpty {
                     col.deselectAll()
                 } else {

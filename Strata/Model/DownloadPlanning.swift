@@ -67,3 +67,13 @@ enum DownloadPlanning {
             ?? FileManager.default.homeDirectoryForCurrentUser
     }
 }
+
+extension DownloadPlanning {
+    /// What an object or folder is called once it's on disk.
+    static func localName(for object: StorageObject) -> String {
+        guard object.isPrefix else {
+            return fileName(forKey: object.key, preferredExtension: object.utType.preferredFilenameExtension)
+        }
+        return FolderDownloadPlan.safe(CopyPlanning.name(of: object.key))
+    }
+}

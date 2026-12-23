@@ -388,7 +388,7 @@ struct AzureBlobRESTClient: Sendable {
 
     // MARK: - Transport
 
-    private enum RequestBody {
+    enum RequestBody {
         case data(Data)
         case file(URL)
     }
@@ -400,7 +400,7 @@ struct AzureBlobRESTClient: Sendable {
     /// Signs, sends, and validates a request. Returns body + response so HEAD
     /// callers can read headers.
     @discardableResult
-    private func perform(method: String, url: URL, body: RequestBody?, extraHeaders: [String: String], delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (data: Data, response: HTTPURLResponse) {
+    func perform(method: String, url: URL, body: RequestBody?, extraHeaders: [String: String], delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (data: Data, response: HTTPURLResponse) {
         // Every Blob operation Strata sends is idempotent (Put Block and Put Block
         // List included), so each can simply be sent again.
         try await retryingOnceIfRejected {
@@ -479,8 +479,10 @@ struct AzureBlobRESTClient: Sendable {
             return StorageProviderError.unauthorized
         case (403, "AuthorizationFailure"):
             return StorageProviderError.networkRestricted(account: account)
-        case (409, "BlobAlreadyExists"), (412, "ConditionNotMet"):
-            // The only condition Strata sends is "unless something is there already".
+        case (412, "SourceConditionNotMet"):
+            return StorageProviderError.sourceChanged
+        case (409, "BlobAlreadyExists"), (412, "ConditionNotMet"), (412, "TargetConditionNotMet"):
+            // The only condition on what's being written is "unless something is there already".
             return StorageProviderError.alreadyExists
         case (403, _):
             return StorageProviderError.dataPlaneForbidden(account: account)

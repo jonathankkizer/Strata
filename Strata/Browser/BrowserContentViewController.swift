@@ -54,6 +54,10 @@ final class BrowserContentViewController: NSViewController {
     /// How much is here. While a long listing is still coming in it counts up, which is the
     /// only sign that there's more on the way once the first rows are showing.
     private func updateStatus() {
+        if let notice {
+            statusLabel.stringValue = notice
+            return
+        }
         let showing = mode == .list ? list.isShowingRows : columns.isShowingRows
         statusLabel.stringValue = !showing ? "" : BrowseStatus.text(
             count: mode == .list ? list.itemCount : columns.itemCount,
@@ -71,6 +75,34 @@ final class BrowserContentViewController: NSViewController {
             columns.onDropFiles = onDropFiles
         }
     }
+
+    var onDropObjects: (([ObjectDrag], BrowserLocation) -> Void)? {
+        didSet {
+            list.onDropObjects = onDropObjects
+            columns.onDropObjects = onDropObjects
+        }
+    }
+
+    /// Edits the one selected name in place.
+    func beginRename(commit: @escaping (StorageObject, String) -> Bool) -> Bool {
+        mode == .list ? list.beginRename(commit: commit) : columns.beginRename(commit: commit)
+    }
+
+    /// Something to say for a moment where the item count goes, for work that has nowhere
+    /// else to show itself. Nil to stop.
+    func showNotice(_ text: String?, for duration: Duration? = nil) {
+        noticeTimer?.cancel()
+        notice = text
+        updateStatus()
+        guard let duration, text != nil else { return }
+        noticeTimer = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            if !Task.isCancelled { self?.showNotice(nil) }
+        }
+    }
+
+    private var notice: String?
+    private var noticeTimer: Task<Void, Never>?
 
     /// Fired when the browse location changes on the active surface, so the window
     /// title can track it the way a Finder window does.
@@ -153,12 +185,16 @@ final class BrowserContentViewController: NSViewController {
         }
     }
 
-    /// Catches up with uploads to `keys`, listing again only what they changed.
-    func reload(showing keys: [String]) {
+    /// Catches up with writes to `keys`, listing again only what they changed, and selects
+    /// `revealed` if it's there.
+    func reload(showing keys: [String], revealing revealed: String? = nil) {
         switch mode {
         case .list:
-            if let prefix = list.location?.prefix, keys.contains(where: { $0.hasPrefix(prefix) }) { list.reload() }
+            if let revealed, let prefix = list.location?.prefix, CopyPlanning.parent(of: revealed) == prefix {
+                list.reloadSelecting(key: revealed)
+            } else if let prefix = list.location?.prefix, keys.contains(where: { $0.hasPrefix(prefix) }) { list.reload() }
         case .columns:
+            columns.pendingSelectKey = revealed
             columns.reload(showing: keys)
         }
     }

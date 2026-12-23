@@ -31,12 +31,18 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     /// wherever you were.
     var restoresLastLocation = false
 
-    private var provider: (any StorageProvider)?
+    private(set) var provider: (any StorageProvider)?
+    /// The last thing `explain` had to say, for tests, which can't dismiss an alert.
+    var lastExplanation: String?
+    /// Answers questions in place of an alert, for the same reason.
+    var answersQuestions: ((NSAlert) -> Bool)?
     private var currentContainerName: String?
     /// Transfers whose ending this window has already taken into account.
     private var seenCompletions = Set<UUID>()
-    /// Keys uploaded since the listing was last brought up to date.
+    /// Keys written or removed since the listing was last brought up to date.
     private var uploadedKeys: [String] = []
+    /// What to select once the listing has caught up: something just renamed.
+    private var keyToReveal: String?
     private var refreshAfterUploads: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     private let quickLook = QuickLookController()
@@ -140,6 +146,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             self?.startUpload(sources: urls, to: location)
         }
 
+        sidebar.onDropObjects = { [weak self] objects, location in self?.copyObjects(objects, to: location) }
+        content.onDropObjects = { [weak self] objects, location in self?.copyObjects(objects, to: location) }
+
         content.onDropFiles = { [weak self] urls, location in
             guard let self, self.provider != nil else { return }
             self.startUpload(sources: urls, to: location)
@@ -223,6 +232,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                     // stays async because the Azure side isn't and the picker shouldn't
                     // care which it's asking.
                     return ConnectableAccountList(AWSConfigFile.profilesOnDisk().map(ConnectableAccount.init(awsProfile:)))
+                case .s3Compatible:
+                    return ConnectableAccountList(S3ServiceStore().services.map(ConnectableAccount.init(service:)))
                 }
             },
             // Opens on whichever provider this window is already connected to, so
@@ -331,8 +342,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(showAsColumns(_:)):
             (item as? NSMenuItem)?.state = content.mode == .columns ? .on : .off
             return true
-        case #selector(uploadFiles(_:)):
+        case #selector(uploadFiles(_:)), #selector(newFolder(_:)):
             return provider != nil && content.location != nil
+        case #selector(renameSelection(_:)):
+            return provider != nil && content.selection.count == 1 && !isEditingText
+        case #selector(copyTemporaryLink(_:)):
+            return provider != nil && !content.downloadableSelection.isEmpty
         case #selector(copySelectionName(_:)), #selector(copySelectionPath(_:)):
             return !content.selection.isEmpty
         case #selector(copySelectionURL(_:)):
@@ -342,10 +357,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             (item as? NSMenuItem)?.title = content.showsPathBar ? "Hide Path Bar" : "Show Path Bar"
             return true
         case #selector(downloadSelection(_:)), #selector(downloadSelectionTo(_:)):
-            return provider != nil && !content.downloadableSelection.isEmpty
+            return provider != nil && !content.selection.isEmpty
         case #selector(deleteSelection(_:)):
-            // Folders count here, unlike Download — deleting a prefix is meaningful even
-            // though downloading one is not yet.
             // ⌘⌫ also means "delete to the start of the line". While text is being edited
             // (the Find field, a favorite's name) it belongs to the text.
             return provider != nil && !content.selection.isEmpty && !isEditingText
@@ -370,7 +383,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(goToFolder(_:)):
             return provider != nil
         case #selector(paste(_:)):
-            return provider != nil && content.location != nil && !Self.fileURLsOnPasteboard().isEmpty
+            guard provider != nil, content.location != nil else { return false }
+            return ObjectDrag.isOn(.general) || !Self.fileURLsOnPasteboard().isEmpty
         case #selector(addToSidebar(_:)):
             guard let account, let location = favoritableLocation() else { return false }
             // Disabled rather than silently making a second copy of the same place.
@@ -438,7 +452,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             let existing = await UploadCollisions.existing(among: planned, in: container, provider: provider, queued: queued)
             var resolution = UploadCollisions.Resolution.skip
             if !existing.isEmpty {
-                guard let answer = await self.askAboutCollisions(existing, among: planned, in: location) else { return }
+                guard let answer = await self.askAboutCollisions(existing, among: planned.map(\.key), in: location, copying: false) else { return }
                 resolution = answer
             }
             let resolved = await UploadCollisions.resolve(planned, existing: existing, by: resolution) { key in
@@ -470,23 +484,25 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     /// The Finder's question, asked once for the whole batch. Nil means don't upload.
     /// Keep Both is the default because it's the answer that destroys nothing.
-    private func askAboutCollisions(
+    func askAboutCollisions(
         _ existing: Set<String>,
-        among planned: [PlannedUpload],
-        in location: BrowserLocation
+        among planned: [String],
+        in location: BrowserLocation,
+        copying: Bool
     ) async -> UploadCollisions.Resolution? {
         guard let window = view.window else { return nil }
         let folder = location.segments.last ?? location.container
+        let verb = copying ? "copying" : "uploading"
         let alert = NSAlert()
         alert.alertStyle = .warning
         if existing.count == 1, let key = existing.first {
             alert.messageText = "\u{201C}\(lastComponent(key))\u{201D} already exists in \u{201C}\(folder)\u{201D}."
-            alert.informativeText = "Do you want to replace it with the one you\u{2019}re uploading?"
+            alert.informativeText = "Do you want to replace it with the one you\u{2019}re \(verb)?"
         } else {
             alert.messageText = "\(existing.count) of these \(planned.count) items already exist in \u{201C}\(folder)\u{201D}."
             let names = existing.sorted().prefix(5).map { "\u{2022} " + String($0.dropFirst(location.prefix.count)) }
             let more = existing.count > names.count ? "\n\u{2026}and \(existing.count - names.count) more" : ""
-            alert.informativeText = "Do you want to replace them with the ones you\u{2019}re uploading?\n\n" + names.joined(separator: "\n") + more
+            alert.informativeText = "Do you want to replace them with the ones you\u{2019}re \(verb)?\n\n" + names.joined(separator: "\n") + more
         }
         var answers: [UploadCollisions.Resolution?] = [.keepBoth, .replace]
         alert.addButton(withTitle: "Keep Both")
@@ -545,11 +561,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Paste
 
-    /// ⌘V with files on the pasteboard uploads them here — the mirror of dragging
-    /// them in, and of Finder's own paste. Routed through exactly the same planning
-    /// and queueing as a drop.
+    /// ⌘V uploads files copied in the Finder, and copies objects copied in Strata, here.
+    /// Both go exactly the way a drop would.
     @objc func paste(_ sender: Any?) {
         guard let location = content.location, provider != nil else { NSSound.beep(); return }
+        let objects = ObjectDrag.read(from: .general)
+        if !objects.isEmpty { return copyObjects(objects, to: location) }
         let urls = Self.fileURLsOnPasteboard()
         guard !urls.isEmpty else { NSSound.beep(); return }
         startUpload(sources: urls, to: location)
@@ -577,8 +594,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Delete
 
-    /// ⌘⌫. Unlike Download, this acts on folders too: a folder is a prefix, and the
-    /// sheet expands it before asking.
+    /// ⌘⌫. A folder is a prefix, and the sheet expands it before asking.
     @objc func deleteSelection(_ sender: Any?) {
         let selection = content.selection
         guard let provider, let containerName = content.selectedContainerName, !selection.isEmpty else {
@@ -621,7 +637,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     }
 
     private func startDownload(askWhereToSave: Bool) {
-        let objects = content.downloadableSelection
+        let objects = content.selection
         guard let provider, let containerName = content.selectedContainerName, !objects.isEmpty else {
             NSSound.beep()
             return
@@ -634,7 +650,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         }
         // One blob gets a save panel so the name can be edited; several get a folder
         // chooser, since a save panel can only name one file.
-        if objects.count == 1 {
+        if objects.count == 1, !objects[0].isPrefix {
             presentSavePanel(for: objects[0], in: container, provider: provider)
         } else {
             presentFolderPanel(for: objects, in: container, provider: provider)
@@ -644,7 +660,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     private func presentSavePanel(for object: StorageObject, in container: StorageContainer, provider: any StorageProvider) {
         guard let window = view.window else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = Self.localFileName(for: object)
+        panel.nameFieldStringValue = DownloadPlanning.localName(for: object)
         panel.directoryURL = StrataDefaults.downloadDirectory
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
@@ -664,7 +680,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.prompt = "Download"
-        panel.message = "Choose where to download \(objects.count) items"
+        panel.message = objects.count == 1
+            ? "Choose where to download \u{201C}\(CopyPlanning.name(of: objects[0].key))\u{201D}"
+            : "Choose where to download \(objects.count) items"
         panel.directoryURL = StrataDefaults.downloadDirectory
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let directory = panel.url else { return }
@@ -686,20 +704,34 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         var reserved = TransferQueue.shared.claimedDownloadPaths
         for object in objects {
             let url = DownloadPlanning.uniqueURL(
-                fileName: Self.localFileName(for: object),
+                fileName: DownloadPlanning.localName(for: object),
                 in: directory,
                 exists: { reserved.contains($0.standardizedFileURL.path) || manager.fileExists(atPath: $0.path) }
             )
             reserved.insert(url.standardizedFileURL.path)
+            if object.isPrefix {
+                downloadFolder(object, in: container, provider: provider, to: url)
+                continue
+            }
             TransferQueue.shared.enqueueDownload(object: object, container: container, to: url, provider: provider)
         }
     }
 
-    private static func localFileName(for object: StorageObject) -> String {
-        DownloadPlanning.fileName(
-            forKey: object.key,
-            preferredExtension: BlobIcon.utType(for: object).preferredFilenameExtension
-        )
+    private func downloadFolder(_ folder: StorageObject, in container: StorageContainer, provider: any StorageProvider, to url: URL) {
+        let content = content, name = CopyPlanning.name(of: folder.key)
+        let manager = FileManager.default
+        // Made before the listing, so nothing else takes the name while that's on its way.
+        try? manager.createDirectory(at: url, withIntermediateDirectories: false)
+        content.showNotice("Reading \u{201C}\(name)\u{201D}\u{2026}")
+        Task { @MainActor in
+            defer { content.showNotice(nil) }
+            do {
+                try await FolderDownload.start(folder, in: container, provider: provider, to: url)
+            } catch {
+                if (try? manager.contentsOfDirectory(atPath: url.path))?.isEmpty == true { try? manager.removeItem(at: url) }
+                await self.explain("\u{201C}\(name)\u{201D} couldn\u{2019}t be downloaded.", StorageErrorText.message(for: error, kind: provider.kind).full)
+            }
+        }
     }
 
     // MARK: - Quick Look
@@ -898,15 +930,22 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         content.setSort(key)
     }
 
-    /// Notes uploads that finish into this account, so the listing can catch up.
+    func reveal(_ key: String) { keyToReveal = key }
+
+    /// Notes uploads and copies that finish into this account, so the listing can catch up.
     /// Downloads change nothing that's on screen.
     @objc private func transferQueueChanged() {
-        for transfer in TransferQueue.shared.transfers
-        where transfer.state == .completed && seenCompletions.insert(transfer.id).inserted {
-            if transfer.direction == .upload, transfer.provider.account == account,
-               transfer.container.name == content.location?.container {
-                uploadedKeys.append(transfer.key)
+        let container = content.location?.container
+        for transfer in TransferQueue.shared.transfers where transfer.direction.writes {
+            let isRename = transfer.copier?.removesOriginal == true
+            // A rename that failed has still left the row showing the name that was typed.
+            guard transfer.state == .completed || (isRename && !transfer.isActive) else {
+                seenCompletions.remove(transfer.id)
+                continue
             }
+            guard seenCompletions.insert(transfer.id).inserted, transfer.provider.account == account else { continue }
+            if transfer.container.name == container { uploadedKeys.append(transfer.key) }
+            if let copier = transfer.copier, isRename, copier.sourceContainer.name == container { uploadedKeys.append(copier.sourceKey) }
         }
         if !uploadedKeys.isEmpty { scheduleRefreshAfterUploads() }
     }
@@ -921,7 +960,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, !Task.isCancelled else { return }
                 let stillUploading = TransferQueue.shared.transfers.contains {
-                    $0.isActive && $0.direction == .upload && $0.provider.account == self.account
+                    $0.isActive && $0.direction.writes && $0.provider.account == self.account
                 }
                 if !stillUploading { break }
             }
@@ -929,7 +968,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             let keys = self.uploadedKeys
             self.uploadedKeys = []
             self.refreshAfterUploads = nil
-            self.content.reload(showing: keys)
+            let revealed = self.keyToReveal
+            self.keyToReveal = nil
+            self.content.reload(showing: keys, revealing: revealed)
         }
     }
 
@@ -960,6 +1001,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         refreshAfterUploads?.cancel()
         refreshAfterUploads = nil
         uploadedKeys = []
+        keyToReveal = nil
         // Asked to open something before the window first appeared: that wins over the
         // automatic reconnect, which would otherwise replace it moments later.
         hasAttemptedReconnect = true

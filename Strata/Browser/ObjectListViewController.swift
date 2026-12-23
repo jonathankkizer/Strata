@@ -17,6 +17,9 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     /// files are expanded recursively by the caller.
     var onDropFiles: (([URL], BrowserLocation) -> Void)?
 
+    /// Fired when objects from Strata itself are dropped: copy them there.
+    var onDropObjects: (([ObjectDrag], BrowserLocation) -> Void)?
+
     /// Fired when the browse location changes, so the shared path bar can update.
     var onLocationChange: ((BrowserLocation?) -> Void)?
 
@@ -70,7 +73,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             guard filterText != oldValue else { return }
             let selected = Set(selectedObjects().map(\.key))
             refreshVisibleItems()
-            tableView.reloadData()
+            reloadRows()
             selectRows(withKeys: selected)
             // With nothing loaded yet, the loading or empty state already on screen is
             // right; a filter only changes the picture once there are rows.
@@ -112,15 +115,15 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         // drag files to, and the table that normally takes them is hidden then; drags
         // over the empty-state message find this view by walking up from it.
         let root = FileDropView()
-        root.canAcceptDrop = { [weak self] in
-            guard let self else { return false }
-            return self.location != nil && self.scrollView.isHidden
+        root.canAcceptDrop = { [weak self] info in
+            guard let self, let location = self.location, self.scrollView.isHidden else { return false }
+            return self.drop.isAccepted(info, at: location, account: self.provider?.account)
         }
-        root.onDrop = { [weak self] urls in
-            guard let self, let location = self.location else { return }
-            self.onDropFiles?(urls, location)
+        root.onDrop = { [weak self] info in
+            guard let self, let location = self.location else { return false }
+            return self.accept(info, at: location)
         }
-        root.registerForDraggedTypes([.fileURL])
+        root.registerForDraggedTypes(StorageDrop.types)
         view = root
         view.translatesAutoresizingMaskIntoConstraints = false
 
@@ -188,10 +191,13 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         // Show the default sort indicator (Name, ascending).
         tableView.sortDescriptors = [NSSortDescriptor(key: Column.name.rawValue, ascending: true)]
 
-        // Drag-and-drop upload from Finder.
-        tableView.registerForDraggedTypes([.fileURL])
-        // Blobs drag out to Finder as file promises; folders drag to the sidebar to
-        // become favorites. Both are copies.
+        tableView.onReturn = { [weak self] in
+            NSApp.sendAction(#selector(BrowserSplitViewController.renameSelection(_:)), to: nil, from: self)
+        }
+
+        // Drag-and-drop: files to upload, or objects from elsewhere in Strata to copy.
+        tableView.registerForDraggedTypes(StorageDrop.types)
+        // Rows drag out to the Finder as file promises, and to anywhere else in Strata.
         tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
         tableView.setDraggingSourceOperationMask(.copy, forLocal: true)
 
@@ -331,7 +337,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             shownLocation = nil
             loaded = []
             items = []
-            tableView.reloadData()
+            reloadRows()
             reportSelection()
             isLoading = false
             return
@@ -354,7 +360,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
                     // Sorted off the main thread; again here only if the sort changed since.
                     self.loaded = self.currentSort == sort ? objects : objects.sorted(by: self.currentSort.areInOrder)
                     self.refreshVisibleItems()
-                    self.tableView.reloadData()
+                    self.reloadRows()
                     snapshot.restore(in: self)
                     self.finishLoading()
                 } catch {
@@ -369,7 +375,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         hideEmptyState()
         loaded = []
         items = []
-        tableView.reloadData()
+        reloadRows()
         reportSelection()
         spinner.startAnimation(nil)
         loadTask = Task { @MainActor [weak self] in
@@ -411,7 +417,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let selected = Set(selectedObjects().map(\.key))
         loaded = currentSort.merging(page, into: loaded)
         refreshVisibleItems()
-        tableView.reloadData()
+        reloadRows()
         selectRows(withKeys: selected)
         onCountChange?()
     }
@@ -584,7 +590,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let sort = currentSort
         loaded.sort { sort.areInOrder($0, $1) }
         refreshVisibleItems()
-        tableView.reloadData()
+        reloadRows()
         selectRows(withKeys: selected)
     }
 
@@ -709,55 +715,63 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
     // MARK: - Drag out (file promises)
 
-    /// Blobs drag out to Finder as file promises — the download happens on drop.
-    /// Folders carry a location instead, which only Strata's own sidebar accepts:
-    /// recursive prefix download isn't built, so promising the Finder a directory we
-    /// can't produce would be worse than not offering the drag.
+    /// Rows drag out as file promises: the download happens on drop, and a folder brings
+    /// everything in it. They also say what they are to the rest of Strata.
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard row < items.count, let location, let provider else { return nil }
-        let item = items[row]
-        guard !item.isPrefix else {
-            return LocationDrag(
-                account: provider.account,
-                location: BrowserLocation(container: location.container, prefix: item.key)
-            ).pasteboardItem()
-        }
-        return BlobFilePromiseProvider.make(
-            for: item,
-            in: StorageContainer(name: location.container),
-            provider: provider
-        )
+        return BlobFilePromiseProvider.make(for: items[row], in: StorageContainer(name: location.container), provider: provider)
     }
 
-    // MARK: - Drag-and-drop upload
+    // MARK: - Drops
 
-    func tableView(_ tableView: NSTableView,
-                   validateDrop info: NSDraggingInfo,
-                   proposedRow row: Int,
-                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-        guard location != nil,
-              info.draggingPasteboard.canReadObject(forClasses: [NSURL.self],
-                  options: [.urlReadingFileURLsOnly: true]) else { return [] }
-        // Onto a folder row: that folder, as in the Finder. Anywhere else: here.
-        if !(dropOperation == .on && row >= 0 && row < items.count && items[row].isPrefix) {
-            tableView.setDropRow(-1, dropOperation: .on)
-        }
-        return .copy
+    private let drop = StorageDrop()
+
+    /// Onto a folder row: that folder, as in the Finder. Anywhere else: here.
+    private func destination(row: Int, operation: NSTableView.DropOperation) -> BrowserLocation? {
+        guard let location else { return nil }
+        guard operation == .on, items.indices.contains(row), items[row].isPrefix else { return location }
+        return BrowserLocation(container: location.container, prefix: items[row].key)
     }
 
-    func tableView(_ tableView: NSTableView,
-                   acceptDrop info: NSDraggingInfo,
-                   row: Int,
-                   dropOperation: NSTableView.DropOperation) -> Bool {
-        guard let rawURLs = info.draggingPasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL], !rawURLs.isEmpty, let location else { return false }
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        guard let destination = destination(row: row, operation: dropOperation) else { return [] }
+        if destination == location { tableView.setDropRow(-1, dropOperation: .on) }
+        return drop.isAccepted(info, at: destination, account: provider?.account) ? .copy : []
+    }
 
-        let destination = row >= 0 && row < items.count && items[row].isPrefix && dropOperation == .on
-            ? BrowserLocation(container: location.container, prefix: items[row].key)
-            : location
-        onDropFiles?(rawURLs, destination)
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+        destination(row: row, operation: dropOperation).map { accept(info, at: $0) } ?? false
+    }
+
+    private func accept(_ info: any NSDraggingInfo, at destination: BrowserLocation) -> Bool {
+        let files = StorageDrop.files(in: info)
+        if !files.isEmpty {
+            onDropFiles?(files, destination)
+            return true
+        }
+        guard drop.isAccepted(info, at: destination, account: provider?.account) else { return false }
+        onDropObjects?(drop.objects(in: info), destination)
+        return true
+    }
+
+    // MARK: - Rename
+
+    private let rename = InlineRename()
+
+    /// Every rebuild of the rows goes through here, so that a name being typed never ends up
+    /// applied to whatever row takes its place.
+    private func reloadRows() {
+        rename.cancel()
+        tableView.reloadData()
+    }
+
+    /// Edits the selected row's name in place. False when there isn't exactly one.
+    func beginRename(commit: @escaping (StorageObject, String) -> Bool) -> Bool {
+        guard tableView.selectedRowIndexes.count == 1, let object = selectedObjects().first else { return false }
+        let row = tableView.selectedRow, column = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(Column.name.rawValue))
+        tableView.scrollRowToVisible(row)
+        guard let field = (tableView.view(atColumn: column, row: row, makeIfNecessary: true) as? NSTableCellView)?.textField else { return false }
+        rename.begin(in: field, table: tableView, isFolder: object.isPrefix) { commit(object, $0) }
         return true
     }
 
@@ -861,18 +875,12 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let container = StorageContainer(name: location.container)
         let joinedPaths = objects.map(fullPath(for:)).joined(separator: "\n")
 
-        let writers: [any NSPasteboardWriting] = objects.enumerated().map { index, object in
-            let text = index == 0 ? joinedPaths : fullPath(for: object)
-            if let provider,
-               let promise = BlobFilePromiseProvider.make(
-                   for: object, in: container, provider: provider, pathText: text
-               ) {
-                return promise
-            }
-            // Folders have nothing to promise; they still copy as a path.
-            let item = NSPasteboardItem()
-            item.setString(text, forType: .string)
-            return item
+        guard let provider else { return }
+        let writers = objects.enumerated().map { index, object in
+            BlobFilePromiseProvider.make(
+                for: object, in: container, provider: provider,
+                pathText: index == 0 ? joinedPaths : fullPath(for: object)
+            )
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(writers)
@@ -934,27 +942,12 @@ extension ObjectListViewController: NSUserInterfaceValidations {
     }
 }
 
-/// A view that takes files dragged from the Finder, when `canAcceptDrop` says so.
+/// A view that takes drops when `canAcceptDrop` says so.
 private final class FileDropView: NSView {
-    var canAcceptDrop: () -> Bool = { false }
-    var onDrop: ([URL]) -> Void = { _ in }
+    var canAcceptDrop: (any NSDraggingInfo) -> Bool = { _ in false }
+    var onDrop: (any NSDraggingInfo) -> Bool = { _ in false }
 
-    private func fileURLs(in info: any NSDraggingInfo) -> [URL] {
-        info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    }
-
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        canAcceptDrop() && !fileURLs(in: sender).isEmpty ? .copy : []
-    }
-
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        draggingEntered(sender)
-    }
-
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        let urls = fileURLs(in: sender)
-        guard canAcceptDrop(), !urls.isEmpty else { return false }
-        onDrop(urls)
-        return true
-    }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { canAcceptDrop(sender) ? .copy : [] }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { canAcceptDrop(sender) && onDrop(sender) }
 }

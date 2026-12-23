@@ -28,7 +28,7 @@ struct TransferSummary: Equatable {
         if failed.isEmpty {
             if succeeded.count == 1, let only = succeeded.first {
                 return TransferSummary(
-                    title: only.direction == .upload ? "Upload finished" : "Download finished",
+                    title: only.direction.noun.capitalized + " finished",
                     body: only.fileName
                 )
             }
@@ -36,7 +36,7 @@ struct TransferSummary: Equatable {
         }
 
         if failed.count == 1, let only = failed.first {
-            let verb = only.direction == .upload ? "upload" : "download"
+            let verb = only.direction.noun
             let title = succeeded.isEmpty
                 ? "Couldn\u{2019}t \(verb) \u{201C}\(only.fileName)\u{201D}"
                 : "\(succeeded.count) finished, 1 failed"
@@ -52,11 +52,14 @@ struct TransferSummary: Equatable {
         return TransferSummary(title: title, body: "Failed: " + names(failed))
     }
 
-    /// "uploads", "downloads", or "transfers" when it's a mix.
+    /// "uploads", "downloads", "copies", or "transfers" when it's a mix.
     private static func noun(for outcomes: [Outcome]) -> String {
-        let directions = Set(outcomes.map { $0.direction == .upload })
-        guard directions.count == 1, let isUpload = directions.first else { return "transfers" }
-        return isUpload ? "uploads" : "downloads"
+        guard let first = outcomes.first?.direction, outcomes.allSatisfy({ $0.direction == first }) else { return "transfers" }
+        switch first {
+        case .upload: return "uploads"
+        case .download: return "downloads"
+        case .copy: return "copies"
+        }
     }
 
     /// Up to two names, then a count: "a.csv, b.csv and 3 more".
@@ -65,5 +68,16 @@ struct TransferSummary: Equatable {
         let rest = outcomes.count - shown.count
         let list = shown.joined(separator: ", ")
         return rest > 0 ? "\(list) and \(rest) more" : list
+    }
+}
+
+extension TransferDirection {
+    /// The noun, which in each case is also the verb.
+    var noun: String {
+        switch self {
+        case .upload: return "upload"
+        case .download: return "download"
+        case .copy: return "copy"
+        }
     }
 }

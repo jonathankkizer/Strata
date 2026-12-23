@@ -22,8 +22,10 @@ private actor BucketRegionCache {
 /// the same piggyback principle as the Azure side's `az` dependency.
 final class S3Provider: StorageProvider {
 
-    let kind: ProviderKind = .s3
-    /// The AWS profile name; what the window title and favorites record.
+    /// Amazon's own, or something else that speaks its protocol.
+    let kind: ProviderKind
+    /// The AWS profile name, or the name an S3-compatible service was saved under; what
+    /// the window title and favorites record.
     let displayName: String
 
     private let baseEndpoint: S3Endpoint
@@ -37,10 +39,12 @@ final class S3Provider: StorageProvider {
         profile: String,
         region: String = "us-east-1",
         customHost: URL? = nil,
+        serviceName: String? = nil,
         credentialSource: (any AWSCredentialSource)? = nil,
         session: URLSession = .strataPrivate
     ) {
-        self.displayName = profile
+        self.kind = serviceName == nil ? .s3 : .s3Compatible
+        self.displayName = serviceName ?? profile
         self.baseEndpoint = S3Endpoint(region: region, customHost: customHost)
         self.credentialSource = credentialSource
             ?? AWSCLICredentialProvider(configuration: .init(profile: profile))
@@ -237,6 +241,34 @@ final class S3Provider: StorageProvider {
                     onProgress: onProgress
                 )
             }
+        }
+    }
+
+    func copy(fromKey source: String, in sourceContainer: StorageContainer, toKey key: String, in container: StorageContainer, replacesExisting: Bool, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {
+        // The buckets may be in different regions: each request goes to its own, and S3
+        // fetches the bytes from one to the other.
+        let copied = try await withRegionalClient(for: sourceContainer.name) { client in
+            try await client.copySource(bucket: sourceContainer.name, key: source)
+        }
+        try await withRegionalClient(for: container.name) { client in
+            try await client.copyObject(
+                from: copied, toBucket: container.name, key: key, replacesExisting: replacesExisting,
+                readTags: {
+                    try await self.withRegionalClient(for: sourceContainer.name) { client in
+                        try await client.objectTags(bucket: sourceContainer.name, key: source)
+                    }
+                },
+                onProgress: onProgress
+            )
+        }
+    }
+
+    func temporaryLink(forKey key: String, in container: StorageContainer, expiresIn: TimeInterval) async throws -> TemporaryLink {
+        try await withRegionalClient(for: container.name) { client in
+            // Signing asks nothing of S3, so without this a link to something that's gone,
+            // or signed for the wrong region, would only fail for whoever it was sent to.
+            _ = try await client.headObject(bucket: container.name, key: key)
+            return try await client.temporaryLink(bucket: container.name, key: key, expiresIn: expiresIn)
         }
     }
 

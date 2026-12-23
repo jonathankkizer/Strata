@@ -46,12 +46,18 @@ final class ConnectAccountViewController: NSViewController {
     private let manualHint = NSTextField(labelWithString: " ")
 
     // Bottom buttons
+    /// Adds an S3-compatible service, which nothing can list.
+    private let addServiceButton = NSButton(title: "Add Service\u{2026}", target: nil, action: nil)
+    private var serviceForm: S3ServiceFormView?
+    private let services: S3ServiceStore
+    private let profileNames: () -> [String]
+
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let connectButton = NSButton(title: "Connect", target: nil, action: nil)
 
     // MARK: - Data
 
-    private enum State { case loading, list, fallback(String) }
+    private enum State { case loading, list, fallback(String), form }
     private var state: State = .loading
 
     /// Shared by the loading and list states so the sheet doesn't resize when the
@@ -73,10 +79,14 @@ final class ConnectAccountViewController: NSViewController {
 
     init(loader: @escaping AccountLoader,
          initialKind: ProviderKind = .azureBlob,
+         services: S3ServiceStore = S3ServiceStore(),
+         profileNames: @escaping () -> [String] = { AWSConfigFile.profilesOnDisk().map(\.name) },
          onConnect: @escaping (ProviderAccount) -> Void,
          onCancel: @escaping () -> Void) {
         self.loader = loader
         self.selectedKind = initialKind
+        self.services = services
+        self.profileNames = profileNames
         self.onConnect = onConnect
         self.onCancel = onCancel
         super.init(nibName: nil, bundle: nil)
@@ -169,6 +179,13 @@ final class ConnectAccountViewController: NSViewController {
         view.addSubview(footerSep)
         view.addSubview(buttonRow)
 
+        addServiceButton.bezelStyle = .rounded
+        addServiceButton.target = self
+        addServiceButton.action = #selector(addService(_:))
+        addServiceButton.isHidden = true
+        addServiceButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(addServiceButton)
+
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
             titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
@@ -201,6 +218,9 @@ final class ConnectAccountViewController: NSViewController {
             footerSep.topAnchor.constraint(equalTo: manualHint.bottomAnchor, constant: 8),
             footerSep.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footerSep.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            addServiceButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            addServiceButton.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor),
 
             buttonRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             buttonRow.topAnchor.constraint(equalTo: footerSep.bottomAnchor, constant: 12),
@@ -270,6 +290,9 @@ final class ConnectAccountViewController: NSViewController {
         tableView.target = self
         tableView.doubleAction = #selector(rowDoubleClicked)
         tableView.setAccessibilityLabel("Accounts")
+        let menu = NSMenu()
+        menu.delegate = self
+        tableView.menu = menu
 
         tableScrollView.documentView = tableView
         tableScrollView.hasVerticalScroller = true
@@ -325,6 +348,8 @@ final class ConnectAccountViewController: NSViewController {
 
     private func applyState(_ newState: State) {
         state = newState
+        addServiceButton.isHidden = true
+        manualField.isHidden = false
 
         // Remove any current body child
         bodyContainer.subviews.forEach { $0.removeFromSuperview() }
@@ -340,16 +365,29 @@ final class ConnectAccountViewController: NSViewController {
 
         case .list:
             spinner.stopAnimation(nil)
-            manualField.isHidden = false
+            if selectedKind == .s3Compatible {
+                // A name alone says nothing about where such a service is.
+                manualField.isHidden = true
+                addServiceButton.isHidden = false
+            }
             embed(listStack, in: bodyContainer, height: Self.listBodyHeight)
             view.window?.makeFirstResponder(searchField)
 
         case .fallback(let message):
             spinner.stopAnimation(nil)
             fallbackLabel.stringValue = message
-            manualField.isHidden = false
             embed(fallbackStack, in: bodyContainer, height: 120)
             view.window?.makeFirstResponder(manualField)
+
+        case .form:
+            spinner.stopAnimation(nil)
+            manualField.isHidden = true
+            let form = S3ServiceFormView(profiles: profileNames(), taken: Set(services.services.map(\.name)))
+            form.translatesAutoresizingMaskIntoConstraints = false
+            form.onChange = { [weak self] in self?.updateConnectEnabled() }
+            serviceForm = form
+            embed(form, in: bodyContainer, height: Self.listBodyHeight)
+            view.window?.makeFirstResponder(form.nameField)
         }
 
         updateConnectEnabled()
@@ -372,7 +410,7 @@ final class ConnectAccountViewController: NSViewController {
     // MARK: - Loading
 
     /// The order the segmented control shows providers in.
-    static let orderedKinds: [ProviderKind] = [.azureBlob, .s3]
+    static let orderedKinds: [ProviderKind] = [.azureBlob, .s3, .s3Compatible]
 
     override func viewDidAppear() {
         super.viewDidAppear()
@@ -417,7 +455,7 @@ final class ConnectAccountViewController: NSViewController {
                 self.incompleteLabel.toolTip = listing.noteDetail
                 self.incompleteLabel.isHidden = listing.note == nil
                 if accounts.isEmpty {
-                    self.applyState(.fallback(Self.emptyMessage(for: kind)))
+                    self.applyState(kind == .s3Compatible ? .form : .fallback(Self.emptyMessage(for: kind)))
                 } else {
                     self.applyState(.list)
                     self.tableView.reloadData()
@@ -432,14 +470,14 @@ final class ConnectAccountViewController: NSViewController {
     private static func loadingMessage(for kind: ProviderKind) -> String {
         switch kind {
         case .azureBlob: return "Finding your storage accounts…"
-        case .s3: return "Reading your AWS profiles…"
+        case .s3, .s3Compatible: return "Reading your AWS profiles…"
         }
     }
 
     private static func manualEntryPlaceholder(for kind: ProviderKind) -> String {
         switch kind {
         case .azureBlob: return "or enter an account name…"
-        case .s3: return "or enter a profile name…"
+        case .s3, .s3Compatible: return "or enter a profile name…"
         }
     }
 
@@ -447,7 +485,7 @@ final class ConnectAccountViewController: NSViewController {
         switch kind {
         case .azureBlob:
             return "No storage accounts found under your Azure sign-in."
-        case .s3:
+        case .s3, .s3Compatible:
             return "No AWS profiles found in ~/.aws. Run \u{2018}aws configure\u{2019} (or \u{2018}aws sso login\u{2019}) and try again."
         }
     }
@@ -520,6 +558,8 @@ final class ConnectAccountViewController: NSViewController {
         case .list, .fallback:
             let hasSelection = tableView.selectedRow >= 0
             connectButton.isEnabled = hasSelection || manualEntryName() != nil
+        case .form:
+            connectButton.isEnabled = serviceForm?.service != nil
         }
     }
 
@@ -542,7 +582,24 @@ final class ConnectAccountViewController: NSViewController {
         return text
     }
 
+    @objc private func addService(_ sender: Any?) { applyState(.form) }
+
+    /// Forgets a saved service. What's stored in it isn't touched.
+    @objc private func removeService(_ sender: Any?) {
+        let row = tableView.clickedRow
+        guard filteredAccounts.indices.contains(row) else { return }
+        services.remove(named: filteredAccounts[row].name)
+        reload()
+    }
+
     @objc private func connectClicked() {
+        if case .form = state {
+            guard let service = serviceForm?.service else { return }
+            services.save(service)
+            onConnect(ProviderAccount(kind: .s3Compatible, name: service.name))
+            dismiss(nil)
+            return
+        }
         guard let name = resolvedAccountName() else { return }
         onConnect(ProviderAccount(kind: selectedKind, name: name))
         dismiss(nil)
@@ -611,6 +668,14 @@ extension ConnectAccountViewController: NSTableViewDataSource, NSTableViewDelega
         // candidate for Connect to act on.
         if tableView.selectedRow >= 0 { manualField.stringValue = "" }
         updateConnectEnabled()
+    }
+}
+
+extension ConnectAccountViewController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard selectedKind == .s3Compatible, tableView.clickedRow >= 0 else { return }
+        menu.addItem(withTitle: "Forget Service", action: #selector(removeService(_:)), keyEquivalent: "").target = self
     }
 }
 
