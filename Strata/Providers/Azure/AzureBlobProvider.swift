@@ -74,6 +74,20 @@ final class AzureBlobProvider: StorageProvider {
         try await client.listAllBlobs(inContainer: container.name, prefix: prefix, delimiter: nil)
     }
 
+    func createFolder(key: String, in container: StorageContainer) async throws {
+        try await client.createFolder(container: container.name, key: key)
+    }
+
+    func copy(fromKey source: String, in sourceContainer: StorageContainer, toKey key: String, in container: StorageContainer, replacesExisting: Bool, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {
+        try await client.copyBlob(fromContainer: sourceContainer.name, key: source, toContainer: container.name, key: key, replacesExisting: replacesExisting, onProgress: onProgress)
+    }
+
+    func temporaryLink(forKey key: String, in container: StorageContainer, expiresIn: TimeInterval) async throws -> TemporaryLink {
+        // As on S3: the link is made without looking, so look first.
+        _ = try await client.fetchProperties(container: container.name, blobKey: key)
+        return try await client.temporaryLink(container: container.name, key: key, expiresIn: expiresIn)
+    }
+
     func deletionRecovery(in container: StorageContainer) async -> DeletionRecovery {
         await retention.value {
             let policy = try await client.retentionPolicy()

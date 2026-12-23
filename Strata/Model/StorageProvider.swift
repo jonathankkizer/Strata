@@ -8,11 +8,15 @@ import Foundation
 enum ProviderKind: String, Sendable, CaseIterable, Codable {
     case s3
     case azureBlob
+    /// Something other than AWS that speaks S3's protocol: MinIO, Cloudflare R2,
+    /// Backblaze B2, a NAS.
+    case s3Compatible
 
     var displayName: String {
         switch self {
         case .s3: return "Amazon S3"
         case .azureBlob: return "Azure Blob Storage"
+        case .s3Compatible: return "S3-Compatible Storage"
         }
     }
 
@@ -21,7 +25,7 @@ enum ProviderKind: String, Sendable, CaseIterable, Codable {
     /// one.
     var containerNoun: String {
         switch self {
-        case .s3: return "bucket"
+        case .s3, .s3Compatible: return "bucket"
         case .azureBlob: return "container"
         }
     }
@@ -82,6 +86,19 @@ protocol StorageProvider: Sendable {
     /// quitting — releasing anything held open on the service for a retry.
     func abandonUpload(_ resume: UploadResumeState, key: String, in container: StorageContainer) async
 
+    /// Marks an empty folder, which neither cloud really has: an empty object whose key
+    /// ends in a slash, as both providers' own web consoles make. Never replaces anything.
+    func createFolder(key: String, in container: StorageContainer) async throws
+
+    /// Copies an object to another key or container in this account without the bytes
+    /// passing through this Mac. Its metadata, tags and storage tier go with it.
+    /// `replacesExisting` false makes the service itself refuse if something is there.
+    func copy(fromKey source: String, in sourceContainer: StorageContainer, toKey key: String, in container: StorageContainer, replacesExisting: Bool, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws
+
+    /// A link anyone can read the object with until it expires, signed with this
+    /// account's own permission.
+    func temporaryLink(forKey key: String, in container: StorageContainer, expiresIn: TimeInterval) async throws -> TemporaryLink
+
     /// Removes one object. Both clouds treat deleting a key that isn't there as success,
     /// so this is idempotent — which is what makes a partially-failed folder delete safe
     /// to retry.
@@ -114,6 +131,23 @@ extension StorageProvider {
     }
 
     var deletionBatchSize: Int { 1 }
+
+    func createFolder(key: String, in container: StorageContainer) async throws {
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent("strata-folder-\(UUID().uuidString)")
+        try Data().write(to: empty)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        var plan = UploadPlan(byteCount: 0, target: .default(for: kind))
+        plan.replacesExisting = false
+        try await upload(from: empty, toKey: key, in: container, contentType: "application/x-directory", plan: plan, onProgress: nil)
+    }
+
+    func copy(fromKey source: String, in sourceContainer: StorageContainer, toKey key: String, in container: StorageContainer, replacesExisting: Bool, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {
+        throw StorageProviderError.notImplemented
+    }
+
+    func temporaryLink(forKey key: String, in container: StorageContainer, expiresIn: TimeInterval) async throws -> TemporaryLink {
+        throw StorageProviderError.notImplemented
+    }
 
     func delete(keys: [String], in container: StorageContainer) async throws -> [String: any Error] {
         for key in keys { try await delete(key: key, in: container) }
@@ -156,8 +190,8 @@ enum StorageProviderError: Error, Sendable, Equatable {
     /// The Mac's clock is far enough off that the service rejects the signature
     /// (S3's `RequestTimeTooSkewed`).
     case clockSkewed
-    /// The local file was edited, truncated or removed while it was being uploaded, so
-    /// what reached the service is a mix of two versions and wasn't committed.
+    /// What was being uploaded or copied was edited or removed partway, so what reached
+    /// the other end is a mix of two versions and wasn't committed.
     case sourceChanged
     /// Something is already at the key, and the upload wasn't allowed to replace it.
     case alreadyExists

@@ -223,6 +223,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                     // stays async because the Azure side isn't and the picker shouldn't
                     // care which it's asking.
                     return ConnectableAccountList(AWSConfigFile.profilesOnDisk().map(ConnectableAccount.init(awsProfile:)))
+                case .s3Compatible:
+                    return ConnectableAccountList(S3ServiceStore().services.map(ConnectableAccount.init(service:)))
                 }
             },
             // Opens on whichever provider this window is already connected to, so

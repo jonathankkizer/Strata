@@ -56,6 +56,11 @@ extension ConnectableAccount {
         )
     }
 
+    init(service: S3Service) {
+        let port = service.endpoint.port.map { ":\($0)" } ?? ""
+        self.init(name: service.name, detail: "\(service.endpoint.host ?? "")\(port) \u{00B7} \(service.profile)")
+    }
+
     init(awsProfile profile: AWSProfile) {
         self.init(
             name: profile.name,

@@ -34,6 +34,11 @@ enum StorageErrorText {
                     summary: "Access to \u{201C}\(account)\u{201D} was denied.",
                     suggestion: "Check the IAM policy for this profile and the bucket\u{2019}s own policy."
                 )
+            case .s3Compatible:
+                return Message(
+                    summary: "Access to \u{201C}\(account)\u{201D} was denied.",
+                    suggestion: "Check what the service lets this profile\u{2019}s keys do."
+                )
             }
         case StorageProviderError.unauthorized:
             switch kind {
@@ -46,6 +51,11 @@ enum StorageErrorText {
                 return Message(
                     summary: "AWS didn\u{2019}t accept this profile\u{2019}s credentials.",
                     suggestion: "If it\u{2019}s an SSO profile, run \u{201C}aws sso login\u{201D} in Terminal. Otherwise check the keys in ~/.aws/credentials."
+                )
+            case .s3Compatible:
+                return Message(
+                    summary: "The service didn\u{2019}t accept this profile\u{2019}s keys.",
+                    suggestion: "Check them in ~/.aws/credentials, and that the profile is the one for this service."
                 )
             }
         case StorageProviderError.networkRestricted(let account):
@@ -60,13 +70,13 @@ enum StorageErrorText {
             )
         case StorageProviderError.sourceChanged:
             return Message(
-                summary: "The file changed while it was being uploaded.",
-                suggestion: "Nothing was replaced. Try again once the file is no longer being written to."
+                summary: "The file changed partway through.",
+                suggestion: "Nothing was replaced. Try again once nothing is writing to it."
             )
         case StorageProviderError.alreadyExists:
             return Message(
                 summary: "Something with this name is already there.",
-                suggestion: "Upload it again to choose whether to replace it."
+                suggestion: "Nothing was replaced. Try again to choose whether to replace it."
             )
         case StorageProviderError.incompleteListing:
             return Message(
@@ -76,7 +86,7 @@ enum StorageErrorText {
         case StorageProviderError.notImplemented:
             return Message(summary: "\(kind.displayName) can\u{2019}t do that yet.", suggestion: nil)
         case let error as S3Error:
-            return message(for: error)
+            return message(for: error, kind: kind)
         case let error as AzureBlobError:
             switch error {
             case .httpError(let status, let code, _): return serviceMessage(status: status, code: code, kind: kind)
@@ -105,7 +115,7 @@ enum StorageErrorText {
         }
     }
 
-    private static func message(for error: S3Error) -> Message {
+    private static func message(for error: S3Error, kind: ProviderKind) -> Message {
         switch error {
         case .noSuchBucket(let bucket):
             return Message(summary: "There\u{2019}s no bucket called \u{201C}\(bucket)\u{201D}.", suggestion: "It may have been deleted or renamed.")
@@ -115,9 +125,9 @@ enum StorageErrorText {
                 suggestion: "Set the profile\u{2019}s region in ~/.aws/config to the bucket\u{2019}s, then connect again."
             )
         case .httpError(let status, let code, _):
-            return serviceMessage(status: status, code: code, kind: .s3)
+            return serviceMessage(status: status, code: code, kind: kind)
         case .notHTTPResponse, .malformedResponse:
-            return unreadable(.s3)
+            return unreadable(kind)
         }
     }
 
@@ -133,7 +143,7 @@ enum StorageErrorText {
     private static func serviceMessage(status: Int, code: String?, kind: ProviderKind) -> Message {
         let service = kind.displayName
         switch code {
-        case "InvalidObjectState":
+        case "InvalidObjectState", "ObjectNotInActiveTierError":
             return Message(summary: "This object is archived.", suggestion: "Restore it from Glacier first; that can take minutes to hours.")
         case "BlobArchived":
             return Message(summary: "This blob is in the Archive tier.", suggestion: "Change its tier to Hot or Cool first; that can take hours.")
@@ -151,6 +161,10 @@ enum StorageErrorText {
             return Message(summary: "The container is being deleted.", suggestion: nil)
         case "EntityTooLarge", "RequestBodyTooLarge":
             return Message(summary: "The file is larger than \(service) accepts.", suggestion: nil)
+        case "CopyFailed":
+            return Message(summary: "\(service) accepted the copy, then couldn\u{2019}t finish it.", suggestion: "Try again.")
+        case "FeatureNotYetSupportedForHierarchicalNamespaceAccounts":
+            return Message(summary: "Data Lake accounts can\u{2019}t do this.", suggestion: nil)
         default:
             break
         }

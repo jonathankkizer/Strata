@@ -13,12 +13,15 @@ struct AWSProfile: Sendable, Hashable, Identifiable {
     var isSSO: Bool
     /// True when the profile assumes a role, so the picker can say so.
     var assumesRole: Bool
+    /// `endpoint_url`: set for a profile that's for some other service that speaks S3.
+    var endpointURL: URL?
 
     /// What the picker shows under the name.
     var summary: String {
         var parts: [String] = []
         if isSSO { parts.append("IAM Identity Center") }
         if assumesRole { parts.append("assumes a role") }
+        if let host = endpointURL?.host { parts.append(host) }
         if let region { parts.append(region) }
         return parts.isEmpty ? "Access keys" : parts.joined(separator: " · ")
     }
@@ -52,7 +55,8 @@ enum AWSConfigFile {
                 region: section.values["region"],
                 // `sso_session` is the newer spelling; `sso_start_url` the original.
                 isSSO: section.values["sso_session"] != nil || section.values["sso_start_url"] != nil,
-                assumesRole: section.values["role_arn"] != nil
+                assumesRole: section.values["role_arn"] != nil,
+                endpointURL: section.values["endpoint_url"].flatMap { URL(string: $0) }.flatMap { $0.host == nil ? nil : $0 }
             )
         }
 

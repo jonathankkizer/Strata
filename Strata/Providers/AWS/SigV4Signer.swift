@@ -108,6 +108,37 @@ struct SigV4Signer: Sendable {
         return signed
     }
 
+    /// Signs a GET into its own URL, so anyone holding it can make the request until it
+    /// expires. The signature covers only the host: a browser sends whatever other headers
+    /// it likes.
+    func presign(_ url: URL, credentials: AWSCredentials, date: Date, expiresIn seconds: Int) -> URL {
+        guard let host = url.host, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        let scope = "\(Self.dateStamp(date))/\(region)/\(service)/aws4_request"
+        var query: [(name: String, value: String)] = [
+            ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
+            ("X-Amz-Credential", "\(credentials.accessKeyID)/\(scope)"),
+            ("X-Amz-Date", Self.amzDate(date)),
+            ("X-Amz-Expires", String(seconds)),
+            ("X-Amz-SignedHeaders", "host"),
+        ]
+        if let token = credentials.sessionToken { query.append(("X-Amz-Security-Token", token)) }
+        components.percentEncodedQuery = Self.canonicalQueryString(query)
+
+        let standard = url.scheme == "http" ? 80 : 443
+        let port = url.port.flatMap { $0 == standard ? nil : ":\($0)" } ?? ""
+        let canonical = Self.canonicalRequest(
+            method: "GET", url: components.url, headers: ["host": host + port],
+            payloadHash: Payload.unsignedLiteral
+        )
+        let stringToSign = ["AWS4-HMAC-SHA256", Self.amzDate(date), scope, Self.hexSHA256(Data(canonical.request.utf8))]
+            .joined(separator: "\n")
+        let signature = Self.hex(Self.hmac(
+            key: signingKey(date: date, secret: credentials.secretAccessKey), data: Data(stringToSign.utf8)
+        ))
+        components.percentEncodedQuery? += "&X-Amz-Signature=\(signature)"
+        return components.url ?? url
+    }
+
     // MARK: - Canonical request
 
     struct CanonicalRequest: Equatable {

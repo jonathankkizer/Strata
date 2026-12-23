@@ -3,6 +3,13 @@
 <!-- Only what Xcode can't generate; the rest comes from the INFOPLIST_KEY_ build settings. -->
 <plist version="1.0">
 <dict>
+	<!-- Plain http, but only to this Mac and its own network: a MinIO server at
+	     localhost:9000 or on a NAS seldom has a certificate. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<!-- Lets files and folders be dropped on the Dock icon to upload them. A rank of None
 	     keeps Strata out of every file's Open With menu. -->
 	<key>CFBundleDocumentTypes</key>

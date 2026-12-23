@@ -47,10 +47,11 @@ enum UploadEndpoint: Sendable {
 enum S3WriteOperation: String, Sendable, CaseIterable {
     case put = "s3:ObjectCreated:Put"
     case completeMultipartUpload = "s3:ObjectCreated:CompleteMultipartUpload"
+    case copy = "s3:ObjectCreated:Copy"
 
     /// True when a notification filtered to `s3:ObjectCreated:Put` — a common way to
     /// write it — would miss this write.
-    var missedByPutOnlyFilter: Bool { self == .completeMultipartUpload }
+    var missedByPutOnlyFilter: Bool { self != .put }
 }
 
 /// Which cloud (and, on Azure, which endpoint) a write is going to. Determines the
@@ -64,7 +65,7 @@ enum UploadTarget: Sendable, Hashable {
     static func `default`(for kind: ProviderKind) -> UploadTarget {
         switch kind {
         case .azureBlob: return .azureBlob(endpoint: .blob)
-        case .s3: return .s3
+        case .s3, .s3Compatible: return .s3
         }
     }
 }
