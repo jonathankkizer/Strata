@@ -3,7 +3,7 @@ import AppKit
 /// An NSTableView that surfaces the Finder navigation keys the plain control
 /// doesn't: ⌘↓ to open the selection, and — in the columns browser — ←/→ to move
 /// between columns. Plain ↑/↓ selection is left to the superclass.
-final class KeyNavTableView: NSTableView {
+final class KeyNavTableView: NSTableView, NSSpringLoadingDestination {
 
     /// ⌘↓ — open (descend into) the selected item.
     var onCommandDown: (() -> Void)?
@@ -14,13 +14,36 @@ final class KeyNavTableView: NSTableView {
     /// Space — Quick Look the selection, as in the Finder.
     var onSpace: (() -> Void)?
 
-    /// The table was clicked, after any change of selection.
-    var onClick: (() -> Void)?
+    /// Return — rename the selection, as in the Finder, or open it in a list of places.
+    var onReturn: (() -> Void)?
 
-    override func mouseDown(with event: NSEvent) {
-        super.mouseDown(with: event)
-        onClick?()
+    /// The table was clicked, after any change of selection.
+    var onClick: (() -> Void)? {
+        didSet {
+            target = self
+            action = #selector(clicked(_:))
+        }
     }
+
+    @objc private func clicked(_ sender: Any?) { onClick?() }
+
+    // MARK: Spring-loading
+
+    var spring = SpringLoadedRow()
+
+    func springLoadingEntered(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions {
+        spring.options(over: row(at: convert(draggingInfo.draggingLocation, from: nil)))
+    }
+    func springLoadingUpdated(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions {
+        springLoadingEntered(draggingInfo)
+    }
+    func springLoadingExited(_ draggingInfo: any NSDraggingInfo) { spring.leave() }
+    func springLoadingActivated(_ activated: Bool, draggingInfo: any NSDraggingInfo) {
+        if activated { spring.open() }
+    }
+    func springLoadingHighlightChanged(_ draggingInfo: any NSDraggingInfo) {}
+
+    // MARK: Keys
 
     private static let downArrow = String(UnicodeScalar(NSDownArrowFunctionKey)!)
     private static let leftArrow = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
@@ -49,6 +72,10 @@ final class KeyNavTableView: NSTableView {
         // character — Finder gives Space to Quick Look, not to typing.
         if flags.isEmpty, chars == " ", let onSpace {
             onSpace()
+            return
+        }
+        if flags.isEmpty, event.keyCode == 36 || event.keyCode == 76, let onReturn {   // Return, Enter
+            onReturn()
             return
         }
         super.keyDown(with: event)

@@ -27,7 +27,7 @@ final class PreferencesWindowController: NSWindowController {
     convenience init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 200),
-            styleMask: [.titled, .closable, .miniaturizable],
+            styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
@@ -82,13 +82,17 @@ final class PreferencesWindowController: NSWindowController {
         currentPaneIdentifier = identifier
         StrataDefaults.preferencesPane = identifier
         window.title = pane.label
+        guard window.contentViewController !== pane.viewController else { return }
+        let before = window.frame
         window.contentViewController = pane.viewController
-        // Size the window to the pane's content (contentViewController assignment
-        // usually does this; set it explicitly so it's reliable).
         let size = pane.viewController.preferredContentSize
-        if size.width > 0, size.height > 0 {
-            window.setContentSize(size)
-        }
+        guard size.width > 0, size.height > 0 else { return }
+        // Grows or shrinks from the bottom: the toolbar being clicked stays put.
+        var after = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        after.origin = NSPoint(x: before.minX, y: before.maxY - after.height)
+        let animates = window.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animates { window.setFrame(before, display: false) }
+        window.setFrame(after, display: true, animate: animates)
     }
 }
 
@@ -150,6 +154,26 @@ private class PreferencePaneViewController: NSViewController {
     /// Subclass hook: the pane's grouped boxes, top to bottom.
     func boxes() -> [NSBox] { [] }
 
+    /// Every checkbox with the setting it shows. Other parts of the app change some of
+    /// these too — the Welcome window has one — so each is read again on every showing.
+    private var checkboxes: [(button: NSButton, get: () -> Bool, set: (Bool) -> Void)] = []
+
+    func checkbox(_ title: String, get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> NSButton {
+        let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(checkboxChanged(_:)))
+        button.state = get() ? .on : .off
+        checkboxes.append((button, get, set))
+        return button
+    }
+
+    @objc private func checkboxChanged(_ sender: NSButton) {
+        checkboxes.first { $0.button === sender }?.set(sender.state == .on)
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        for (button, get, _) in checkboxes { button.state = get() ? .on : .off }
+    }
+
     override func loadView() {
         let root = NSView()
         let boxes = boxes()
@@ -161,12 +185,17 @@ private class PreferencePaneViewController: NSViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
 
+        // Strong enough to measure by, weak enough to give way while the window is
+        // animating from another pane's height to this one's.
+        let bottom = stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20)
+        bottom.priority = .init(490)
+
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(equalToConstant: Self.windowWidth),
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
+            bottom,
         ] + boxes.map { $0.widthAnchor.constraint(equalTo: stack.widthAnchor) })
         view = root
 
@@ -274,19 +303,14 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
     // MARK: - Startup
 
     private func makeStartupBox() -> NSBox {
-        let checkbox = NSButton(
-            checkboxWithTitle: "Reopen windows and tabs on launch",
-            target: self,
-            action: #selector(reconnectOnLaunchChanged(_:))
+        let checkbox = checkbox(
+            "Reopen windows and tabs on launch",
+            get: { StrataDefaults.reconnectOnLaunch }, set: { StrataDefaults.reconnectOnLaunch = $0 }
         )
-        checkbox.state = StrataDefaults.reconnectOnLaunch ? .on : .off
-
-        let welcomeCheckbox = NSButton(
-            checkboxWithTitle: "Show the Welcome window on launch",
-            target: self,
-            action: #selector(showWelcomeOnLaunchChanged(_:))
+        let welcomeCheckbox = self.checkbox(
+            "Show the Welcome window on launch",
+            get: { StrataDefaults.showWelcomeOnLaunch }, set: { StrataDefaults.showWelcomeOnLaunch = $0 }
         )
-        welcomeCheckbox.state = StrataDefaults.showWelcomeOnLaunch ? .on : .off
 
         return makeBox(titled: "Startup", content: [
             setting(checkbox, caption:
@@ -294,9 +318,8 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
                 + "Credentials are never stored; Strata asks the Azure or AWS CLI each time."
             ),
             setting(welcomeCheckbox, caption:
-                "Only when there's nothing to reconnect to — reconnecting takes "
-                + "precedence, since it lands you somewhere useful. Window ▸ Welcome to "
-                + "Strata opens it any time."
+                "Only when there are no windows to reopen. Window ▸ Welcome to Strata "
+                + "opens it any time."
             ),
         ])
     }
@@ -304,17 +327,15 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
     // MARK: - Uploads
 
     private func makeUploadsBox() -> NSBox {
-        let checkbox = NSButton(
-            checkboxWithTitle: "Ask before uploading",
-            target: self,
-            action: #selector(askBeforeUploadingChanged(_:))
+        let checkbox = checkbox(
+            "Ask before uploading",
+            get: { StrataDefaults.askBeforeUploading }, set: { StrataDefaults.askBeforeUploading = $0 }
         )
-        checkbox.state = StrataDefaults.askBeforeUploading ? .on : .off
 
         return makeBox(titled: "Uploads", content: [
             setting(checkbox, caption:
-                "Shows each file's predicted Event Grid event before the upload starts. "
-                + "When off, uploads begin immediately and predictions appear in the Transfers list."
+                "Shows the storage event each file will send before the upload starts. "
+                + "When off, uploads begin immediately and the events appear in the Transfers list."
             ),
         ])
     }
@@ -333,18 +354,16 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
         locationRow.spacing = 8
         locationRow.alignment = .firstBaseline
 
-        let askCheckbox = NSButton(
-            checkboxWithTitle: "Ask for each download",
-            target: self,
-            action: #selector(askWhereToSaveChanged(_:))
+        let askCheckbox = checkbox(
+            "Ask for each download",
+            get: { StrataDefaults.askWhereToSaveDownloads }, set: { StrataDefaults.askWhereToSaveDownloads = $0 }
         )
-        askCheckbox.state = StrataDefaults.askWhereToSaveDownloads ? .on : .off
 
         return makeBox(titled: "Downloads", content: [
             locationRow,
             setting(askCheckbox, caption:
                 "File ▸ Download saves here without asking. Download To… always asks, "
-                + "and dragging a blob to the Finder downloads it wherever you drop it."
+                + "and dragging something to the Finder downloads it wherever you drop it."
             ),
         ])
     }
@@ -352,12 +371,10 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
     // MARK: - Transfers
 
     private func makeTransfersBox() -> NSBox {
-        let checkbox = NSButton(
-            checkboxWithTitle: "Notify me when transfers finish",
-            target: self,
-            action: #selector(notifyWhenTransfersFinishChanged(_:))
+        let checkbox = checkbox(
+            "Notify me when transfers finish",
+            get: { StrataDefaults.notifyWhenTransfersFinish }, set: { StrataDefaults.notifyWhenTransfersFinish = $0 }
         )
-        checkbox.state = StrataDefaults.notifyWhenTransfersFinish ? .on : .off
         return makeBox(titled: "Transfers", content: [
             setting(checkbox, caption:
                 "Only while Strata is in the background. A batch of transfers gets one "
@@ -366,8 +383,9 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
         ])
     }
 
-    @objc private func notifyWhenTransfersFinishChanged(_ sender: NSButton) {
-        StrataDefaults.notifyWhenTransfersFinish = sender.state == .on
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        rebuildDownloadLocationMenu()
     }
 
     /// Shows the folder with its real Finder icon, plus the "Other…" chooser.
@@ -389,22 +407,6 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
     }
 
     // MARK: - Actions
-
-    @objc private func askBeforeUploadingChanged(_ sender: NSButton) {
-        StrataDefaults.askBeforeUploading = sender.state == .on
-    }
-
-    @objc private func reconnectOnLaunchChanged(_ sender: NSButton) {
-        StrataDefaults.reconnectOnLaunch = sender.state == .on
-    }
-
-    @objc private func showWelcomeOnLaunchChanged(_ sender: NSButton) {
-        StrataDefaults.showWelcomeOnLaunch = sender.state == .on
-    }
-
-    @objc private func askWhereToSaveChanged(_ sender: NSButton) {
-        StrataDefaults.askWhereToSaveDownloads = sender.state == .on
-    }
 
     @objc private func downloadLocationChanged(_ sender: NSPopUpButton) {
         // Index 0 is the current folder; the last item is "Other…".
@@ -448,6 +450,8 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
         Tool(name: "aws", label: "AWS CLI:", get: { StrataDefaults.awsCLIPath }, set: { StrataDefaults.awsCLIPath = $0 }),
     ]
     private var fields: [NSTextField] = []
+    /// Under each field: the program in use, or what's wrong with the path given.
+    private var statuses: [NSTextField] = []
 
     override func boxes() -> [NSBox] {
         var rows: [NSView] = []
@@ -457,7 +461,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             label.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
             let field = NSTextField(string: tool.get() ?? "")
-            field.placeholderString = "Looking\u{2026}"
+            field.placeholderString = "Find it for me"
             field.lineBreakMode = .byTruncatingMiddle
             field.tag = index
             field.target = self
@@ -475,12 +479,24 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             row.orientation = .horizontal
             row.alignment = .firstBaseline
             row.spacing = 8
-            rows.append(row)
+
+            let status = NSTextField(labelWithString: "Looking\u{2026}")
+            status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            status.lineBreakMode = .byTruncatingMiddle
+            status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            statuses.append(status)
+            // Lined up under the field rather than under its label.
+            let statusRow = NSStackView(views: [status])
+            statusRow.edgeInsets = NSEdgeInsets(top: 0, left: 80, bottom: 0, right: 0)
+            let group = NSStackView(views: [row, statusRow])
+            group.orientation = .vertical
+            group.alignment = .width
+            group.spacing = 4
+            rows.append(group)
         }
         let caption = NSTextField(wrappingLabelWithString:
             "Strata signs in through these tools, the same way they do in Terminal. "
-            + "Leave a field empty to let Strata find the tool itself; the grey text is "
-            + "what it found."
+            + "Leave a field empty to let Strata find the tool itself."
         )
         caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         caption.textColor = .secondaryLabelColor
@@ -493,11 +509,20 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
         for (index, tool) in tools.enumerated() {
             fields[index].stringValue = tool.get() ?? ""
         }
+        tools.indices.forEach(updateStatus)
+    }
+
+    /// Says which program will run. A path that doesn't lead to one is passed over in
+    /// favour of whatever Strata finds, and nothing used to say so.
+    private func updateStatus(_ index: Int) {
+        let typed = tools[index].get()
         Task { @MainActor in
-            for (index, tool) in tools.enumerated() {
-                let found = await CLIProcess.locate(tool.name, explicitPath: nil)
-                fields[index].placeholderString = found ?? "Not found"
-            }
+            let found = await CLIProcess.locate(tools[index].name, explicitPath: typed)
+            guard typed == tools[index].get() else { return }
+            let status = CLIPathStatus(typed: typed, found: found)
+            statuses[index].stringValue = status.text
+            statuses[index].toolTip = status.text
+            statuses[index].textColor = status.isProblem ? .systemRed : .secondaryLabelColor
         }
     }
 
@@ -510,6 +535,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
     @objc private func pathEdited(_ sender: NSTextField) {
         let path = sender.stringValue.trimmingCharacters(in: .whitespaces)
         tools[sender.tag].set(path.isEmpty ? nil : path)
+        updateStatus(sender.tag)
     }
 
     @objc private func choose(_ sender: NSButton) {
@@ -527,6 +553,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             guard let self, response == .OK, let url = panel.url else { return }
             self.fields[index].stringValue = url.path
             self.tools[index].set(url.path)
+            self.updateStatus(index)
         }
     }
 }
@@ -547,15 +574,14 @@ private final class UpdatesPreferencesViewController: PreferencePaneViewControll
     }
 
     private func makeUpdatesBox() -> NSBox {
-        let checkbox = NSButton(
-            checkboxWithTitle: "Check for updates automatically",
-            target: self,
-            action: #selector(autoCheckChanged(_:))
+        let checkbox = checkbox(
+            "Check for updates automatically",
+            get: { [weak self] in self?.coordinator?.isAutoCheckEnabled == true },
+            set: { [weak self] in self?.coordinator?.setAutoCheckEnabled($0) }
         )
-        checkbox.state = coordinator?.isAutoCheckEnabled == true ? .on : .off
 
         let version = UpdateCoordinator.currentVersionString() ?? "unknown"
-        let versionLabel = NSTextField(labelWithString: "This copy is Strata \(version).")
+        let versionLabel = NSTextField(labelWithString: "You have Strata \(version).")
         versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
@@ -576,10 +602,6 @@ private final class UpdatesPreferencesViewController: PreferencePaneViewControll
             ),
             footer,
         ])
-    }
-
-    @objc private func autoCheckChanged(_ sender: NSButton) {
-        coordinator?.setAutoCheckEnabled(sender.state == .on)
     }
 
     @objc private func checkNow(_ sender: Any?) {

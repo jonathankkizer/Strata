@@ -43,10 +43,33 @@ final class UpdateCoordinator {
             // Launch belongs to the app, not to a dialog about updates. Two seconds
             // is enough for the browser or Welcome window to be up and settled.
             try? await Task.sleep(for: .seconds(2))
+            await quietMoment()
             presentConsentPromptOnce()
             runScheduledCheckIfDue()
         }
         scheduleTick()
+    }
+
+    /// Whether an alert nobody asked for can appear without getting in the way: not over
+    /// another app, and not on top of a sheet or dialog being answered.
+    static var isQuietMoment: Bool {
+        NSApp.isActive && NSApp.modalWindow == nil && !NSApp.windows.contains { $0.isVisible && $0.attachedSheet != nil }
+    }
+
+    /// Waits for one, looking again whenever the app comes forward or a sheet closes.
+    private func quietMoment() async {
+        while !Self.isQuietMoment {
+            let center = NotificationCenter.default
+            await withTaskGroup(of: Void.self) { group in
+                for name in [NSApplication.didBecomeActiveNotification, NSWindow.didEndSheetNotification] {
+                    group.addTask { for await _ in center.notifications(named: name).map({ _ in () }) { return } }
+                }
+                await group.next()
+                group.cancelAll()
+            }
+            // The sheet has gone, but another may be following it.
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     /// Whether this process was launched as a test host. XCTest's framework is loaded
@@ -92,8 +115,7 @@ final class UpdateCoordinator {
     private func runScheduledCheckIfDue() {
         guard prefs.autoCheckEnabled, !isChecking else { return }
         guard UpdateSchedule.isCheckDue(lastCheck: prefs.lastCheckDate, now: Date()) else { return }
-        // Never raise a modal over another app's window.
-        guard NSApp.isActive else { return }
+        guard Self.isQuietMoment else { return }
         runCheck(isManual: false)
     }
 
@@ -113,9 +135,13 @@ final class UpdateCoordinator {
             return
         }
         isChecking = true
+        let progress = isManual ? UpdateProgressPanel() : nil
 
-        Task { @MainActor in
-            defer { isChecking = false }
+        let check = Task { @MainActor in
+            defer {
+                isChecking = false
+                progress?.close()
+            }
 
             let status: UpdateStatus
             do {
@@ -123,9 +149,15 @@ final class UpdateCoordinator {
             } catch {
                 // A scheduled check that fails stays silent: the user didn't ask, and
                 // a dropped network shouldn't produce an alert they have to dismiss.
-                if isManual { alerts.presentError(error) }
+                progress?.close()
+                if isManual, !Task.isCancelled { alerts.presentError(error) }
                 return
             }
+            guard !Task.isCancelled else { return }
+            progress?.close()
+            // Someone opened a sheet while a scheduled check was out. Its answer keeps:
+            // leaving the date alone has the next tick ask again.
+            guard isManual || Self.isQuietMoment else { return }
 
             prefs.lastCheckDate = Date()
 
@@ -144,6 +176,7 @@ final class UpdateCoordinator {
                 handleUpdateAvailable(latest: latest, current: current, release: release, isManual: isManual)
             }
         }
+        progress?.show { check.cancel() }
     }
 
     private func handleUpdateAvailable(

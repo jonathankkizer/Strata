@@ -18,7 +18,17 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     /// Reconnect to a known account without going through the picker.
     var onReconnect: ((ProviderAccount) -> Void)?
 
-    private let favoritesTable = NSTableView()
+    private let favoritesTable = KeyNavTableView()
+    private lazy var connectButton = makeActionButton(
+        title: "Connect to Storage Account\u{2026}",
+        symbolName: "externaldrive.badge.plus",
+        action: #selector(connectClicked(_:))
+    )
+    private lazy var reconnectButton = makeActionButton(
+        title: "",
+        symbolName: "arrow.clockwise",
+        action: #selector(reconnectClicked(_:))
+    )
     private let scrollView = NSScrollView()
     private let emptyStateLabel = NSTextField(labelWithString: "No Saved Places")
     private let emptyStateHint = NSTextField(wrappingLabelWithString:
@@ -56,6 +66,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         configureContent()
         configureFooter()
         reloadFavorites()
+        refresh()
 
         NotificationCenter.default.addObserver(
             self,
@@ -128,9 +139,9 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         // own and never will. If `az login` hasn't happened, connecting cannot work,
         // and saying so here beats an auth error later.
         let signInNote = NSTextField(wrappingLabelWithString:
-            "Strata browses Azure Blob Storage and Amazon S3 using the sign-in you "
-            + "already have — run az login or aws configure once, and Strata asks the "
-            + "CLI for fresh credentials each time. Nothing is stored here."
+            "Strata browses Azure Blob Storage and Amazon S3 with the sign-in you "
+            + "already have. Run az login or aws configure once, and Strata asks the "
+            + "CLI for fresh credentials each time. It never stores them."
         )
         signInNote.font = .systemFont(ofSize: 11)
         signInNote.textColor = .secondaryLabelColor
@@ -141,24 +152,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         identity.alignment = .leading
         identity.spacing = 2
 
-        var buttons = [makeActionButton(
-            title: "Connect to Storage Account…",
-            symbolName: "externaldrive.badge.plus",
-            action: #selector(connectClicked(_:))
-        )]
-        buttons[0].keyEquivalent = "\r"
-
-        // Only when reconnect-on-launch is off — otherwise this window isn't shown in
-        // the first place, because a window has already gone and reconnected.
-        if let account = StrataDefaults.lastAccount, !account.isEmpty {
-            buttons.append(makeActionButton(
-                title: "Reconnect to \(account.name)",
-                symbolName: "arrow.clockwise",
-                action: #selector(reconnectClicked(_:))
-            ))
-        }
-
-        let actions = NSStackView(views: buttons)
+        let actions = NSStackView(views: [connectButton, reconnectButton])
         actions.orientation = .vertical
         actions.alignment = .leading
         actions.spacing = 10
@@ -204,6 +198,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         favoritesTable.style = .inset
         favoritesTable.target = self
         favoritesTable.doubleAction = #selector(openSelectedFavorite(_:))
+        favoritesTable.onReturn = { [weak self] in self?.openSelectedFavorite(nil) }
         // Single click selects; only a double-click commits. Matches Open Recent lists.
         favoritesTable.action = nil
         favoritesTable.allowsEmptySelection = true
@@ -295,7 +290,24 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         emptyStateLabel.isHidden = !isEmpty
         emptyStateHint.isHidden = !isEmpty
         scrollView.isHidden = isEmpty
+        updateDefaultButton()
     }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { updateDefaultButton() }
+
+    /// Return opens the place selected. With nothing selected it's Connect, whose button
+    /// is drawn as the default to say so. A button's key equivalent is tried before the
+    /// table hears about the key, so it has to be given up, not only outranked.
+    private func updateDefaultButton() {
+        connectButton.keyEquivalent = favoritesTable.selectedRow >= 0 ? "" : "\r"
+    }
+
+    /// For tests: selects a saved place, and says whether Return is still Connect.
+    func select(row: Int?) {
+        if let row { favoritesTable.selectRowIndexes([row], byExtendingSelection: false) } else { favoritesTable.deselectAll(nil) }
+    }
+    var returnMeansConnect: Bool { connectButton.keyEquivalent == "\r" }
+    var reconnectTitle: String? { reconnectButton.isHidden ? nil : reconnectButton.title }
 
     @objc private func favoritesDidChange(_ notification: Notification) {
         reloadFavorites()
@@ -378,10 +390,13 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         StrataDefaults.showWelcomeOnLaunch = sender.state == .on
     }
 
-    /// Keeps the checkbox honest if the preference is changed in Settings while this
-    /// window is open.
-    func syncShowOnLaunchCheckbox() {
+    /// Brings the window up to date for another showing. It's kept and reused, and both
+    /// the last account and the setting can have changed since it was last seen.
+    func refresh() {
         showOnLaunchCheckbox.state = StrataDefaults.showWelcomeOnLaunch ? .on : .off
+        let account = StrataDefaults.lastAccount.flatMap { $0.isEmpty ? nil : $0 }
+        reconnectButton.isHidden = account == nil
+        if let account { reconnectButton.title = "Reconnect to \(account.name)" }
     }
 
     @objc private func anyWindowBecameMain(_ notification: Notification) {

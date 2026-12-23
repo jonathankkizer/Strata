@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Only what Xcode can't generate; the rest comes from the INFOPLIST_KEY_ build settings. -->
+<plist version="1.0">
+<dict>
+	<!-- Lets files and folders be dropped on the Dock icon to upload them. A rank of None
+	     keeps Strata out of every file's Open With menu. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Files to upload</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.data</string>
+				<string>public.folder</string>
+				<string>com.apple.package</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

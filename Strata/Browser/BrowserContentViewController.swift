@@ -21,6 +21,8 @@ final class BrowserContentViewController: NSViewController {
     /// Finder-style path bar at the window bottom, shared by both views.
     private let pathBar = NSPathControl()
     private let pathBarSeparator = NSBox()
+    /// "2 of 40 selected", at the end of the path bar, where the Finder's status bar has it.
+    private let statusLabel = NSTextField(labelWithString: "")
     private let folderPathIcon: NSImage = {
         let icon = NSWorkspace.shared.icon(for: .folder)
         icon.size = NSSize(width: 16, height: 16)
@@ -45,8 +47,22 @@ final class BrowserContentViewController: NSViewController {
     }
 
     private func report(_ selection: [StorageObject], from source: BrowseMode) {
+        updateStatus()
         if source == mode { onSelectionChange?(selection) }
     }
+
+    /// How much is here. While a long listing is still coming in it counts up, which is the
+    /// only sign that there's more on the way once the first rows are showing.
+    private func updateStatus() {
+        let showing = mode == .list ? list.isShowingRows : columns.isShowingRows
+        statusLabel.stringValue = !showing ? "" : BrowseStatus.text(
+            count: mode == .list ? list.itemCount : columns.itemCount,
+            selected: mode == .list ? list.selectedObjects().count : columns.selectedCount,
+            isLoading: mode == .list ? list.isLoading : columns.isLoading
+        )
+    }
+
+    var statusText: String { statusLabel.stringValue }
 
     /// Files dropped onto either view, with the folder they were dropped into.
     var onDropFiles: (([URL], BrowserLocation) -> Void)? {
@@ -111,6 +127,7 @@ final class BrowserContentViewController: NSViewController {
             applyMode(carrying: oldValue == .list ? list.location : columns.location)
             // The other view has a selection of its own, or none.
             onSelectionChange?(selection)
+            updateStatus()
         }
     }
 
@@ -237,6 +254,16 @@ final class BrowserContentViewController: NSViewController {
         view.addSubview(contentContainer)
         view.addSubview(pathBarSeparator)
         view.addSubview(pathBar)
+        view.addSubview(statusLabel)
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+        // A long path gives way to it, being shown in the title bar as well.
+        pathBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pathBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        list.onCountChange = { [weak self] in self?.updateStatus() }
+        columns.onCountChange = { [weak self] in self?.updateStatus() }
 
         NSLayoutConstraint.activate([
             contentContainer.topAnchor.constraint(equalTo: view.topAnchor),
@@ -247,7 +274,9 @@ final class BrowserContentViewController: NSViewController {
             pathBarSeparator.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
 
             pathBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            pathBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            pathBar.trailingAnchor.constraint(equalTo: statusLabel.leadingAnchor, constant: -8),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            statusLabel.centerYAnchor.constraint(equalTo: pathBar.centerYAnchor),
             pathBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -3),
             pathBar.heightAnchor.constraint(equalToConstant: 20),
         ])
@@ -301,6 +330,7 @@ final class BrowserContentViewController: NSViewController {
         didSet {
             pathBar.isHidden = !showsPathBar
             pathBarSeparator.isHidden = !showsPathBar
+            statusLabel.isHidden = !showsPathBar
             // One off before the other on, so they never disagree.
             (showsPathBar ? toBottom : aboveBar)?.isActive = false
             (showsPathBar ? aboveBar : toBottom)?.isActive = true

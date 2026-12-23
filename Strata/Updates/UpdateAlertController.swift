@@ -46,7 +46,7 @@ struct UpdateAlertController {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "A new version of Strata is available."
-        alert.informativeText = "Strata \(latest) is available — you have \(current)."
+        alert.informativeText = "You have Strata \(current). Version \(latest) is ready to download."
 
         if let body = release.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             alert.accessoryView = Self.releaseNotesView(body: body)
@@ -71,7 +71,7 @@ struct UpdateAlertController {
     func presentUpToDate(current: SemanticVersion) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "You're up to date."
+        alert.messageText = "You\u{2019}re up to date."
         alert.informativeText = "Strata \(current) is the latest version available."
         alert.addButton(withTitle: "OK")
         _ = alert.runModal()
@@ -80,12 +80,8 @@ struct UpdateAlertController {
     func presentNoReleaseFound() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "No releases published yet."
-        alert.informativeText = """
-            Strata's repository has no published release to compare against, so there \
-            is nothing to update to. This is also the answer you'll get while the \
-            repository is private.
-            """
+        alert.messageText = "No releases have been published yet."
+        alert.informativeText = "There\u{2019}s no version of Strata on GitHub to compare this one with."
         alert.addButton(withTitle: "OK")
         _ = alert.runModal()
     }
@@ -93,7 +89,7 @@ struct UpdateAlertController {
     func presentError(_ error: any Error) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Couldn't check for updates."
+        alert.messageText = "Couldn\u{2019}t check for updates."
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: "OK")
         _ = alert.runModal()

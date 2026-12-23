@@ -55,6 +55,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         return true
     }
 
+    /// Files dropped on the Dock icon go to the folder in the frontmost browser window.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        frontmostBrowser().uploadFromDock(files)
+    }
+
+    private func frontmostBrowser() -> BrowserSplitViewController {
+        let front = NSApp.orderedWindows.lazy.compactMap { $0.contentViewController as? BrowserSplitViewController }.first
+        if let browser = front ?? browserWindowControllers.first?.browser {
+            browser.view.window?.makeKeyAndOrderFront(nil)
+            return browser
+        }
+        return openBrowserWindow(sender: nil).browser
+    }
+
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
     }
@@ -176,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func showWelcomeWindow(_ sender: Any?) {
         let controller = welcomeWindowController ?? makeWelcomeWindowController()
         welcomeWindowController = controller
-        controller.syncShowOnLaunchCheckbox()
+        controller.refresh()
         controller.showWindow(sender)
         controller.window?.makeKeyAndOrderFront(sender)
     }

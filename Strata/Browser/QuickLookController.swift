@@ -6,7 +6,8 @@ final class BlobPreviewItem: NSObject, QLPreviewItem {
     let previewItemURL: URL?
     let previewItemTitle: String?
 
-    init(url: URL, title: String) {
+    /// Without a URL, the panel shows that it's waiting for one.
+    init(url: URL?, title: String) {
         self.previewItemURL = url
         self.previewItemTitle = title
         super.init()
@@ -79,6 +80,11 @@ final class QuickLookController: NSObject {
             return
         }
 
+        // The panel opens straight away, saying it's loading. Space used to do nothing to
+        // see until the whole file had arrived, and pressing it again started over; now the
+        // second press closes the panel, which gives up on the fetch.
+        install(BlobPreviewItem(url: nil, title: title), openingPanel: openingPanel)
+
         fetchTask = Task { [weak self] in
             do {
                 try FileManager.default.createDirectory(
@@ -95,11 +101,11 @@ final class QuickLookController: NSObject {
                 // A failed preview is not worth an alert: the row is still selected,
                 // and the inspector already reports what went wrong with the object.
                 NSSound.beep()
-                if !openingPanel { self.clear() }
+                if openingPanel { self.close() } else { self.clear() }
                 return
             }
             guard let self, token == self.fetchToken, !Task.isCancelled else { return }
-            self.install(BlobPreviewItem(url: destination, title: title), openingPanel: openingPanel)
+            self.install(BlobPreviewItem(url: destination, title: title), openingPanel: false)
         }
     }
 

@@ -128,6 +128,12 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         sidebar.onSelectFavorite = { [weak self] favorite in
             self?.goToFavorite(favorite)
         }
+        sidebar.onReselect = { [weak self] location in
+            // Already there: nothing to load again.
+            guard let self, self.content.location != location else { return }
+            self.currentContainerName = location.container
+            self.content.location = location
+        }
         sidebar.onDropFiles = { [weak self] urls, location in
             // Dropping files on a saved place or a container uploads them there,
             // wherever the browser happens to be pointed.
@@ -154,6 +160,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             }
             StrataDefaults.lastLocation = location
             (NSApp.delegate as? AppDelegate)?.scheduleSessionSave()
+            self.uploadWaitingDockFiles()
         }
 
         browseModeControl.target = self
@@ -283,6 +290,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return provider != nil && content.location != nil
         case #selector(refreshListing(_:)):
             return provider != nil
+        case #selector(downloadSelection(_:)), #selector(deleteSelection(_:)):
+            return validateUserInterfaceItem(item)
         case #selector(navigateHistory(_:)):
             if let group = item as? NSToolbarItemGroup, group.subitems.count == 2 {
                 group.subitems[0].isEnabled = history.canGoBack
@@ -376,6 +385,35 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     }
 
     // MARK: - Upload
+
+    /// Files dropped on the Dock icon, until there's a folder open to put them in.
+    private var dockFiles: [URL] = []
+
+    /// A drop on the Dock icon doesn't say where, so the destination is confirmed first.
+    /// Strata may only just have been launched by it, in which case it waits for the
+    /// window to reconnect.
+    func uploadFromDock(_ urls: [URL]) {
+        dockFiles += urls
+        uploadWaitingDockFiles()
+    }
+
+    private func uploadWaitingDockFiles() {
+        guard !dockFiles.isEmpty, let provider, let location = content.location, let window = view.window else { return }
+        let urls = dockFiles
+        dockFiles = []
+        let alert = NSAlert()
+        alert.messageText = urls.count == 1
+            ? "Upload \u{201C}\(urls[0].lastPathComponent)\u{201D} to \u{201C}\(location.segments.last ?? location.container)\u{201D}?"
+            : "Upload \(urls.count) items to \u{201C}\(location.segments.last ?? location.container)\u{201D}?"
+        alert.informativeText = "They\u{2019}ll go to \(location.path) in \(provider.account.name)."
+        if urls.count == 1 { alert.informativeText = "It\u{2019}ll go to \(location.path) in \(provider.account.name)." }
+        alert.addButton(withTitle: "Upload")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.startUpload(sources: urls, to: location, provider: provider)
+        }
+    }
 
     /// Everything here sticks to the account and folder the upload was started for:
     /// checking the destination and asking questions takes time, and the window may be

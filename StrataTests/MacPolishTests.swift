@@ -119,6 +119,7 @@ struct MacPolishTests {
         let group = try #require(toolbar.items.first { $0.itemIdentifier.rawValue == "history" } as? NSToolbarItemGroup)
         _ = controller.browser.validateToolbarItem(group)
         #expect(group.subitems.map(\.isEnabled) == [false, false])
+        controller.browser.showAsList(nil)   // other suites, running alongside, change the default
         controller.browser.content.location = BrowserLocation(container: "c", prefix: "")
         controller.browser.content.location = BrowserLocation(container: "c", prefix: "a/")
         _ = controller.browser.validateToolbarItem(group)

@@ -54,11 +54,11 @@ Open, backend:
 
 Open, interface:
 
-- [ ] **D10. Drop files on the Dock icon.** Needs `CFBundleDocumentTypes` in a real
+- [x] **D10. Drop files on the Dock icon.** *A handler rank of None does take the drop and stays out of Open With (checked with LaunchServices).* Needs `CFBundleDocumentTypes` in a real
   Info.plist and `application(_:open:)`. Check that a `None` handler rank still takes
   the drop, or Strata turns up in Open With for every file.
-- [ ] **D11. Sidebar menu** shows Rename and Remove, disabled, on containers.
-- [ ] **D12. Settings** mentions Event Grid even for S3, and accepts a CLI path that
+- [x] **D11. Sidebar menu** shows Rename and Remove, disabled, on containers.
+- [x] **D12. Settings** mentions Event Grid even for S3, and accepts a CLI path that
   isn't there without comment.
 
 Bigger, for `ROADMAP.md`: New Folder and Rename; recursive folder download; copying
@@ -210,7 +210,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   (~lines 519-538), sending the user to IAM. Give it its own error and message.
   Check Azure's equivalent (`AuthenticationFailed` with a time detail).
 
-- [ ] **R7. Large listings are all-or-nothing.** *Mostly done in PR #37:* the
+- [x] **R7. Large listings are all-or-nothing.** *Finished on `feat/interface-remaining`: Columns stream pages too, and the path bar counts items as they arrive.* *Mostly done in PR #37:* the
   List view streams pages (merged, not re-sorted) and cancels superseded loads.
   Still open: Columns still load each column whole; no count while loading; the
   Azure 1,000-page cap is still silent. Nothing shows until every page
@@ -236,7 +236,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   re-selection (like `isAutoExpanding`); explicit deselect + cull when the key is
   gone.
 
-- [ ] **U3. Right-clicking a folder in Columns navigates into it.**
+- [x] **U3. Right-clicking a folder in Columns navigates into it.** *Done without depending on `clickedRow` or `menuDidClose` timing: `BrowseContextMenu` runs each command inside a call that lends the clicked row to the browser as its selection.*
   `menuNeedsUpdate` (~line 438) selects the clicked row, and in Columns selecting a
   folder opens it. The Finder's model is that a right-click doesn't change the
   selection and the menu acts on the clicked row. Doing that means the
@@ -259,7 +259,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   tooltip; the connect picker's error says "try again" with no button
   (`ConnectAccountViewController` ~line 413). Add the buttons and tooltips.
 
-- [ ] **U6. Can't drop files onto an empty folder or an error page.** *Dropping
+- [x] **U6. Can't drop files onto an empty folder or an error page.** *Dropping
   onto an empty folder done in PR #38; onto folder rows, in both views, in PR #43.*
   Spring-loading is still open.
   `showEmptyState` hides the scroll view, and the table is the only drop target.
@@ -268,7 +268,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   (`setDropRow(-1, .on)`, ~line 591) — accept drops on folder rows, add
   spring-loading.
 
-- [ ] **U7. Quick Look feedback.** *The spurious beep is fixed in PR #38;* showing
+- [x] **U7. Quick Look feedback.** *The spurious beep is fixed in PR #38;* showing
   progress for a slow fetch is still open. Nothing visible happens while a large blob
   downloads; Space again restarts the fetch; arrowing with the panel open beeps on
   every step because a cancelled fetch beeps before the stale-token check
@@ -298,7 +298,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
 
 ## Tier 4 — finish
 
-- [ ] **F1. Sheets and alerts.** *Escape fixed in PR #38;* the silent manual update
+- [x] **F1. Sheets and alerts.** *Escape fixed in PR #38;* the silent manual update
   check and the consent prompt's timing are still open. Escape doesn't cancel the delete sheet when the
   delete is irreversible (`DeleteConfirmationViewController` ~line 186 — override
   `cancelOperation`). Escape doesn't hit "Not Now"/"Later" in
@@ -308,10 +308,10 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   scheduled check.
 - [x] **F2. Help.** (PR #38) ⌘? says "Help isn't available". Point it at the README /
   GitHub page with `NSWorkspace.open`.
-- [ ] **F3. Toolbar and tabs.** *Tab bar + fixed in PR #38.* *Back/Forward is on `feat/mac-polish`.* No Back/Forward item group (Finder has it by
+- [x] **F3. Toolbar and tabs.** *Tab bar + fixed in PR #38.* *Back/Forward is on `feat/mac-polish`.* No Back/Forward item group (Finder has it by
   default); no Download/Delete items; tooltips repeat labels. Tab bar has no + (no
   `newWindowForTab(_:)`).
-- [ ] **F4. Finder parity in the browser.** *PR #39 did: title-case sidebar
+- [x] **F4. Finder parity in the browser.** *PR #39 did: title-case sidebar
   headers, the favorite tooltip, the Kind column (Finder words, sorted the same way,
   MIME in the tooltip), relative dates, expansion tooltips on names, and ⌘↑
   selecting the folder you came from.* Still open: hard-coded sidebar fonts;
@@ -338,14 +338,14 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   - Inspector metadata key labels: required width + required compression
     resistance → broken constraints for long keys (`InspectorViewController`
     ~line 463).
-- [ ] **F5. Settings.** Remove the minimize button; animate pane switches with the
+- [x] **F5. Settings.** Remove the minimize button; animate pane switches with the
   top edge pinned; ~~explicit pane order~~ (PR #35); refresh controls in `viewWillAppear` (the
   Welcome window's checkbox leaves Settings stale).
-- [ ] **F6. Welcome window.** Return always means Connect even with a favorite
+- [x] **F6. Welcome window.** Return always means Connect even with a favorite
   selected; the "Reconnect to X" button is built once and goes stale.
-- [ ] **F7. About panel.** *Copyright set in PR #38;* Credits.rtf still open. Empty `NSHumanReadableCopyright`; add Credits.rtf with
+- [x] **F7. About panel.** *Copyright set in PR #38;* Credits.rtf still open. Empty `NSHumanReadableCopyright`; add Credits.rtf with
   the GitHub link.
-- [ ] **F8. Copy pass.** Literal backticks around `az login`
+- [x] **F8. Copy pass.** *Done on `feat/interface-remaining`; the author has still to read the new wording.* Literal backticks around `az login`
   (`BrowserSplitViewController` ~lines 788-790); straight vs curly apostrophes
   (`UpdateAlertController` ~lines 71, 93); "while the repository is private"
   (~line 84); "This copy is Strata 0.4.1." (`PreferencesWindowController`
