@@ -81,8 +81,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         configureToolbar(for: window)
         observeTransferQueue()
         Self.configure(splitViewController.browseModeControl)
-        splitViewController.content.onFilterCleared = { [weak self] in
-            self?.searchItem.searchField.stringValue = ""
+        splitViewController.onFilterChange = { [weak self] text in
+            self?.searchItem.searchField.stringValue = text
         }
 
         // Every window adopts the remembered size; only the primary keeps writing

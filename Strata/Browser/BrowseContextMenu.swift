@@ -78,7 +78,20 @@ final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
         return responder
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { prepare() }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        activatePane()
+        prepare()
+    }
+
+    /// Commands are about the active pane, and a right-click alone doesn't make its pane
+    /// active the way a click does. Without this, Delete could be about the other one.
+    private func activatePane() {
+        var responder: NSResponder? = view
+        while let candidate = responder {
+            if let content = candidate as? BrowserContentViewController { return content.onActivate?() ?? () }
+            responder = candidate.nextResponder
+        }
+    }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let command = command(of: menuItem), let handler = handler(for: command) else { return false }
@@ -92,6 +105,7 @@ final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc func choose(_ sender: NSMenuItem) {
         guard let command = command(of: sender), let handler = handler(for: command) else { return }
+        activatePane()
         whileActing { NSApp.sendAction(command, to: handler, from: sender) }
     }
 }

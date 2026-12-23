@@ -8,7 +8,6 @@ import QuickLookUI
 final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemValidation {
 
     let sidebar = ContainerSidebarViewController()
-    let content = BrowserContentViewController()
     let inspector = InspectorViewController()
 
     /// List/Columns switcher; the window controller hosts it in the toolbar.
@@ -31,32 +30,26 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     /// wherever you were.
     var restoresLastLocation = false
 
-    private(set) var provider: (any StorageProvider)?
+    /// Left to right. There's always one.
+    private(set) var panes = [BrowserPane()]
+    /// The pane last clicked in. The sidebar, the inspector, the toolbar and every command
+    /// are about this one.
+    private(set) lazy var activePane = panes[0]
+    var content: BrowserContentViewController { activePane.content }
+    var provider: (any StorageProvider)? { activePane.provider }
+    private var account: ProviderAccount? { activePane.account }
+    private let panesController = PanesViewController()
+    private var focusObservation: NSKeyValueObservation?
+    /// The Find text to show in the toolbar: it empties when a folder is left, and each
+    /// pane has its own.
+    var onFilterChange: ((String) -> Void)?
+
     /// The last thing `explain` had to say, for tests, which can't dismiss an alert.
     var lastExplanation: String?
     /// Answers questions in place of an alert, for the same reason.
     var answersQuestions: ((NSAlert) -> Bool)?
-    private var currentContainerName: String?
-    /// Transfers whose ending this window has already taken into account.
-    private var seenCompletions = Set<UUID>()
-    /// Keys written or removed since the listing was last brought up to date.
-    private var uploadedKeys: [String] = []
-    /// What to select once the listing has caught up: something just renamed.
-    private var keyToReveal: String?
-    private var refreshAfterUploads: Task<Void, Never>?
-    private var connectTask: Task<Void, Never>?
     private let quickLook = QuickLookController()
-
-    private var history = BrowserHistory()
-    /// Set while Back/Forward is driving the location, so the resulting change isn't
-    /// recorded as a new visit and doesn't truncate the forward stack.
-    private var isNavigatingHistory = false
-    /// A location to land on once the account's containers have loaded.
-    private var pendingRestoreLocation: BrowserLocation?
     private var hasAttemptedReconnect = false
-    /// Counts connections, so an account that answers after the window has moved on to
-    /// another can't fill the sidebar with its own containers.
-    private var connectToken = 0
     /// Replaceable in tests.
     var makeProvider: (ProviderAccount) -> any StorageProvider = ProviderFactory.make(for:)
     /// A tab from the saved session, to reopen when this window first appears
@@ -69,9 +62,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     /// save.
     var sessionTab: BrowserSession.Tab? {
         if let pendingSessionTab { return pendingSessionTab }
-        guard let account else { return nil }
-        let location = content.location
-        return BrowserSession.Tab(account: account, container: location?.container, prefix: location?.prefix ?? "", mode: content.mode.rawValue)
+        let saved = panes.compactMap { $0.saved() }
+        guard let first = saved.first else { return nil }
+        return BrowserSession.Tab(account: first.account, container: first.container, prefix: first.prefix, mode: first.mode, second: saved.dropFirst().first)
     }
 
     /// Reopens a saved tab once the window appears.
@@ -88,8 +81,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         sidebarItem.canCollapse = true
         addSplitViewItem(sidebarItem)
 
-        let contentItem = NSSplitViewItem(viewController: content)
-        contentItem.minimumThickness = 400
+        let contentItem = NSSplitViewItem(viewController: panesController)
+        contentItem.minimumThickness = Self.onePaneWidth
         addSplitViewItem(contentItem)
 
         let inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
@@ -108,24 +101,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         splitView.autosaveName = "StrataBrowserSplit"
 
         sidebar.onSelectContainer = { [weak self] container in
-            guard let self, let provider = self.provider else { return }
-            self.currentContainerName = container.name
-            self.content.provider = provider
-            // Restoring the last folder happens here rather than after the container
-            // loads, so the listing is fetched once instead of twice.
-            if let restore = self.pendingRestoreLocation, restore.container == container.name {
-                self.pendingRestoreLocation = nil
-                self.content.location = restore
-            } else {
-                self.content.location = BrowserLocation(container: container.name, prefix: "")
-            }
-        }
-
-        content.onSelectionChange = { [weak self] objects in
             guard let self else { return }
-            self.inspector.present(objects: objects, provider: self.provider, containerName: self.currentContainerName)
-            // Finder keeps the open Quick Look panel following the selection.
-            self.refreshQuickLookForSelection()
+            self.open(container, in: self.activePane)
         }
 
         quickLook.sourceFrameProvider = { [weak self] in self?.content.selectedRowScreenRect }
@@ -137,7 +114,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         sidebar.onReselect = { [weak self] location in
             // Already there: nothing to load again.
             guard let self, self.content.location != location else { return }
-            self.currentContainerName = location.container
+            self.activePane.containerName = location.container
             self.content.location = location
         }
         sidebar.onDropFiles = { [weak self] urls, location in
@@ -147,30 +124,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         }
 
         sidebar.onDropObjects = { [weak self] objects, location in self?.copyObjects(objects, to: location) }
-        content.onDropObjects = { [weak self] objects, location in self?.copyObjects(objects, to: location) }
-
-        content.onDropFiles = { [weak self] urls, location in
-            guard let self, self.provider != nil else { return }
-            self.startUpload(sources: urls, to: location)
-        }
-
-        content.onLocationChange = { [weak self] location in
-            guard let self else { return }
-            // Finder titles a window with the folder you're looking at; track it so
-            // the Window menu lists distinguishable entries.
-            self.updateWindowTitle(for: location)
-
-            guard let location else { return }
-            // Back/Forward set the location themselves; recording that would both
-            // duplicate the entry and wipe the forward stack. Arrowing between open
-            // columns is a focus move, not a visit, so it stays out of history too.
-            if !self.isNavigatingHistory, !self.content.isFocusMove {
-                self.history.record(location)
-            }
-            StrataDefaults.lastLocation = location
-            (NSApp.delegate as? AppDelegate)?.scheduleSessionSave()
-            self.uploadWaitingDockFiles()
-        }
+        wire(activePane)
+        panesController.loadViewIfNeeded()
+        panesController.show([content])
 
         browseModeControl.target = self
         browseModeControl.action = #selector(switchBrowseMode(_:))
@@ -178,21 +134,19 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // Restore the last-used browse layout (List/Columns) from the previous launch.
         setBrowseMode(BrowseMode(rawValue: StrataDefaults.browseMode) ?? .list)
 
-        // Whatever finished before this window opened is already in what it will list.
-        seenCompletions = Set(TransferQueue.shared.transfers.filter { $0.state == .completed }.map(\.id))
         NotificationCenter.default.addObserver(self, selector: #selector(transferQueueChanged), name: .transferQueueDidChange, object: nil)
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        followFocus()
         // Deferred to here rather than viewDidLoad because connecting updates the
         // window title, and there is no window yet at load time.
         guard !hasAttemptedReconnect else { return }
         hasAttemptedReconnect = true
         if let tab = pendingSessionTab {
             pendingSessionTab = nil
-            setBrowseMode(BrowseMode(rawValue: tab.mode) ?? .list)
-            connect(account: tab.account, restoring: tab.location)
+            reopen(tab)
         } else {
             reconnectToLastAccount()
         }
@@ -248,7 +202,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     @objc func refreshListing(_ sender: Any?) {
         // With no containers to show, the connection is what needs trying again.
         if let account, sidebar.containers.isEmpty {
-            connect(account: account, restoring: pendingRestoreLocation)
+            connect(account: account, restoring: activePane.pendingRestoreLocation)
         } else {
             content.reload()
         }
@@ -305,8 +259,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return validateUserInterfaceItem(item)
         case #selector(navigateHistory(_:)):
             if let group = item as? NSToolbarItemGroup, group.subitems.count == 2 {
-                group.subitems[0].isEnabled = history.canGoBack
-                group.subitems[1].isEnabled = history.canGoForward
+                group.subitems[0].isEnabled = activePane.history.canGoBack
+                group.subitems[1].isEnabled = activePane.history.canGoForward
             }
             return true
         default:
@@ -353,6 +307,13 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(copySelectionURL(_:)):
             // Folders have no address of their own.
             return !content.downloadableSelection.isEmpty
+        case #selector(toggleSecondPane(_:)):
+            (item as? NSMenuItem)?.title = panes.count > 1 ? "Show One Pane" : "Show Two Panes"
+            return true
+        case #selector(switchPane(_:)):
+            return otherPane != nil
+        case #selector(copyToOtherPane(_:)):
+            return provider != nil && !content.selection.isEmpty && otherPane?.provider != nil && otherPane?.content.location != nil
         case #selector(togglePathBar(_:)):
             (item as? NSMenuItem)?.title = content.showsPathBar ? "Hide Path Bar" : "Show Path Bar"
             return true
@@ -377,9 +338,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(connectStorageAccount(_:)):
             return true
         case #selector(goBack(_:)):
-            return history.canGoBack
+            return activePane.history.canGoBack
         case #selector(goForward(_:)):
-            return history.canGoForward
+            return activePane.history.canGoForward
         case #selector(goToFolder(_:)):
             return provider != nil
         case #selector(paste(_:)):
@@ -437,7 +398,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         startUpload(sources: urls, to: location, provider: provider)
     }
 
-    private func startUpload(sources urls: [URL], to location: BrowserLocation, provider: any StorageProvider) {
+    func startUpload(sources urls: [URL], to location: BrowserLocation, provider: any StorageProvider) {
         Task { @MainActor in
             let prefix = location.prefix
             let target = UploadTarget.default(for: provider.kind)
@@ -602,6 +563,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return
         }
 
+        let content = content
         let sheet = DeleteConfirmationViewController(
             selection: selection,
             container: StorageContainer(name: containerName),
@@ -610,7 +572,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             guard let self, case let .deleted(failures) = outcome else { return }
             // Refresh whatever the outcome: a partly-failed delete still removed things,
             // and a listing that still shows them is worse than the failure itself.
-            self.content.reload()
+            content.reload()
             if !failures.isEmpty { self.reportDeletionFailures(failures) }
         }
         presentAsSheet(sheet)
@@ -779,12 +741,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Window title
 
-    /// The connected account, used as the window subtitle.
-    private var account: ProviderAccount?
-
     /// Titles the window with the folder in view and subtitles it with the account
     /// and full path — so several open windows are told apart in the Window menu.
-    private func updateWindowTitle(for location: BrowserLocation?) {
+    func updateWindowTitle(for location: BrowserLocation?) {
         guard let window = view.window else { return }
         guard let location else {
             window.title = account?.name ?? "Strata"
@@ -806,8 +765,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     @objc func copySelectionURL(_ sender: Any?) { content.copyURLs() }
 
     @objc func togglePathBar(_ sender: Any?) {
-        content.showsPathBar.toggle()
-        StrataDefaults.hidesPathBar = !content.showsPathBar
+        let shows = !content.showsPathBar
+        panes.forEach { $0.content.showsPathBar = shows }
+        StrataDefaults.hidesPathBar = !shows
     }
 
     // MARK: - Go
@@ -820,22 +780,23 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     /// ⌘[ — Safari/Finder Back.
     @objc func goBack(_ sender: Any?) {
-        guard let location = history.goBack() else { NSSound.beep(); return }
+        guard let location = activePane.history.goBack() else { NSSound.beep(); return }
         navigate(toHistory: location)
     }
 
     /// ⌘] — Forward.
     @objc func goForward(_ sender: Any?) {
-        guard let location = history.goForward() else { NSSound.beep(); return }
+        guard let location = activePane.history.goForward() else { NSSound.beep(); return }
         navigate(toHistory: location)
     }
 
     private func navigate(toHistory location: BrowserLocation) {
-        isNavigatingHistory = true
-        defer { isNavigatingHistory = false }
+        let pane = activePane
+        pane.isNavigatingHistory = true
+        defer { pane.isNavigatingHistory = false }
         // Moving between containers has to move the sidebar selection too, or the
         // sidebar would claim you are somewhere you are not.
-        if location.container != currentContainerName {
+        if location.container != pane.containerName {
             navigate(toTyped: location)
         } else {
             content.location = location
@@ -853,15 +814,16 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     }
 
     private func navigate(toTyped location: BrowserLocation) {
-        currentContainerName = location.container
+        let pane = activePane
+        pane.containerName = location.container
         // Route through the pending-restore hook so selecting the container lands on
         // the requested folder directly, instead of loading its root and then the
         // folder — two listings for one jump.
-        pendingRestoreLocation = location
+        pane.pendingRestoreLocation = location
         sidebar.select(StorageContainer(name: location.container))
-        if pendingRestoreLocation != nil {
+        if pane.pendingRestoreLocation != nil {
             // The container isn't in the sidebar (not loaded, or gone); go anyway.
-            pendingRestoreLocation = nil
+            pane.pendingRestoreLocation = nil
             content.location = location
         }
     }
@@ -913,7 +875,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // Deliberately not calling `sidebar.select`: the favorite row stays selected,
         // the way Finder leaves a sidebar favorite highlighted rather than bouncing
         // the selection down to the volume it lives on.
-        currentContainerName = favorite.container
+        activePane.containerName = favorite.container
         content.location = favorite.location
     }
 
@@ -930,57 +892,54 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         content.setSort(key)
     }
 
-    func reveal(_ key: String) { keyToReveal = key }
+    @objc private func transferQueueChanged() { panes.forEach(noteFinishedTransfers) }
 
-    /// Notes uploads and copies that finish into this account, so the listing can catch up.
-    /// Downloads change nothing that's on screen.
-    @objc private func transferQueueChanged() {
-        let container = content.location?.container
+    /// Notes uploads and copies that finish into this pane's account, so its listing can
+    /// catch up. Downloads change nothing that's on screen.
+    private func noteFinishedTransfers(in pane: BrowserPane) {
+        let container = pane.content.location?.container
         for transfer in TransferQueue.shared.transfers where transfer.direction.writes {
             let isRename = transfer.copier?.removesOriginal == true
             // A rename that failed has still left the row showing the name that was typed.
             guard transfer.state == .completed || (isRename && !transfer.isActive) else {
-                seenCompletions.remove(transfer.id)
+                pane.seenCompletions.remove(transfer.id)
                 continue
             }
-            guard seenCompletions.insert(transfer.id).inserted, transfer.provider.account == account else { continue }
-            if transfer.container.name == container { uploadedKeys.append(transfer.key) }
-            if let copier = transfer.copier, isRename, copier.sourceContainer.name == container { uploadedKeys.append(copier.sourceKey) }
+            guard pane.seenCompletions.insert(transfer.id).inserted, transfer.provider.account == pane.account else { continue }
+            if transfer.container.name == container { pane.changedKeys.append(transfer.key) }
+            if let copier = transfer.copier, isRename, copier.sourceContainer.name == container { pane.changedKeys.append(copier.sourceKey) }
         }
-        if !uploadedKeys.isEmpty { scheduleRefreshAfterUploads() }
+        if !pane.changedKeys.isEmpty { scheduleRefresh(of: pane) }
     }
 
     /// One refresh for a batch: when its last upload lands, or every few seconds while a
     /// long one runs. Listing the folder again after each of a thousand files costs a
     /// request (and a redraw) apiece.
-    private func scheduleRefreshAfterUploads() {
-        guard refreshAfterUploads == nil else { return }
-        refreshAfterUploads = Task { @MainActor [weak self] in
+    private func scheduleRefresh(of pane: BrowserPane) {
+        guard pane.refreshTask == nil else { return }
+        pane.refreshTask = Task { @MainActor [weak pane] in
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard let self, !Task.isCancelled else { return }
+                guard let pane, !Task.isCancelled else { return }
                 let stillUploading = TransferQueue.shared.transfers.contains {
-                    $0.isActive && $0.direction.writes && $0.provider.account == self.account
+                    $0.isActive && $0.direction.writes && $0.provider.account == pane.account
                 }
                 if !stillUploading { break }
             }
-            guard let self else { return }
-            let keys = self.uploadedKeys
-            self.uploadedKeys = []
-            self.refreshAfterUploads = nil
-            let revealed = self.keyToReveal
-            self.keyToReveal = nil
-            self.content.reload(showing: keys, revealing: revealed)
+            guard let pane else { return }
+            let keys = pane.changedKeys
+            pane.changedKeys = []
+            pane.refreshTask = nil
+            let revealed = pane.keyToReveal
+            pane.keyToReveal = nil
+            pane.content.reload(showing: keys, revealing: revealed)
         }
     }
 
     /// The window is closing: stop listing, connecting and previewing for it. Transfers
     /// belong to the queue and carry on.
     func cancelPendingWork() {
-        connectToken += 1
-        connectTask?.cancel()
-        refreshAfterUploads?.cancel()
-        content.cancelLoading()
+        panes.forEach { $0.cancelPendingWork() }
         if quickLook.isPreviewing { quickLook.close() }
     }
 
@@ -992,21 +951,38 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Connect
 
-    /// Connects this window to `account`, landing on `location` once its containers are
-    /// in. Any earlier connection still being made is dropped.
-    func connect(account: ProviderAccount, restoring location: BrowserLocation? = nil) {
-        connectToken += 1
-        let token = connectToken
-        connectTask?.cancel()
-        refreshAfterUploads?.cancel()
-        refreshAfterUploads = nil
-        uploadedKeys = []
-        keyToReveal = nil
+    /// Shows a container in a pane: at its top, or at the folder being restored.
+    private func open(_ container: StorageContainer, in pane: BrowserPane) {
+        guard let provider = pane.provider else { return }
+        pane.containerName = container.name
+        pane.content.provider = provider
+        // Restoring the last folder happens here rather than after the container
+        // loads, so the listing is fetched once instead of twice.
+        if let restore = pane.pendingRestoreLocation, restore.container == container.name {
+            pane.pendingRestoreLocation = nil
+            pane.content.location = restore
+        } else {
+            pane.content.location = BrowserLocation(container: container.name, prefix: "")
+        }
+    }
+
+    /// Connects a pane (the active one, unless told otherwise) to `account`, landing on
+    /// `location` once its containers are in. Any earlier connection still being made is
+    /// dropped.
+    func connect(account: ProviderAccount, restoring location: BrowserLocation? = nil, in chosen: BrowserPane? = nil) {
+        let pane = chosen ?? activePane, content = pane.content
+        pane.connectToken += 1
+        let token = pane.connectToken
+        pane.connectTask?.cancel()
+        pane.refreshTask?.cancel()
+        pane.refreshTask = nil
+        pane.changedKeys = []
+        pane.keyToReveal = nil
         // Asked to open something before the window first appeared: that wins over the
         // automatic reconnect, which would otherwise replace it moments later.
         hasAttemptedReconnect = true
         pendingSessionTab = nil
-        pendingRestoreLocation = location
+        pane.pendingRestoreLocation = location
         // The one gate every ingress funnels through — typed, favorited, dragged, or
         // restored. An Azure account name lands in host position of every request
         // URL, so a malformed one must never reach the endpoint (see
@@ -1016,46 +992,205 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return
         }
         let provider = makeProvider(account)
-        if quickLook.isPreviewing { quickLook.close() }
-        self.provider = provider
-        currentContainerName = nil
-        content.reset(for: provider)
-        sidebar.setContainers([])
-        content.showMessage("Loading \(account.kind.containerNoun)s from \(account.name)…")
-        self.account = account
-        sidebar.currentAccount = account
-        updateWindowTitle(for: nil)
+        let isActive = pane === activePane
+        if isActive, quickLook.isPreviewing { quickLook.close() }
+        pane.provider = provider
+        pane.account = account
+        pane.containers = []
+        pane.containerName = nil
         // Locations from a previous account are meaningless in this one.
-        history.reset()
-        StrataDefaults.lastAccount = account
+        pane.history.reset()
+        content.reset(for: provider)
+        content.showMessage("Loading \(account.kind.containerNoun)s from \(account.name)…")
+        if isActive {
+            sidebar.currentAccount = account
+            sidebar.setContainers([])
+            updateWindowTitle(for: nil)
+            StrataDefaults.lastAccount = account
+        }
 
-        connectTask = Task { @MainActor [weak self] in
+        pane.connectTask = Task { @MainActor [weak self] in
             do {
                 let containers = try await provider.listContainers()
-                guard let self, token == self.connectToken else { return }
-                self.sidebar.setContainers(containers)
+                guard let self, token == pane.connectToken else { return }
+                pane.containers = containers
+                // Which pane is active may have changed since this began.
+                if pane === self.activePane { self.sidebar.setContainers(containers) }
                 // Prefer the container the user was last in; the saved container may
                 // no longer exist, in which case fall back to the first.
-                let restoreTarget = self.pendingRestoreLocation.flatMap { location in
+                let restoreTarget = pane.pendingRestoreLocation.flatMap { location in
                     containers.first { $0.name == location.container }
                 }
-                if let restoreTarget {
-                    self.sidebar.select(restoreTarget)
-                } else if let first = containers.first {
-                    self.pendingRestoreLocation = nil
-                    self.sidebar.select(first)
+                if restoreTarget == nil { pane.pendingRestoreLocation = nil }
+                if let container = restoreTarget ?? containers.first {
+                    self.open(container, in: pane)
+                    if pane === self.activePane { self.sidebar.show(selected: container) }
                 } else {
-                    self.content.showMessage("No \(account.kind.containerNoun)s in “\(account.name)”.")
+                    content.showMessage("No \(account.kind.containerNoun)s in “\(account.name)”.")
                 }
             } catch {
-                guard let self, token == self.connectToken else { return }
+                guard token == pane.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
-                self.content.showMessage(
+                content.showMessage(
                     "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)",
                     canTryAgain: true
                 )
             }
         }
+    }
+}
+
+// MARK: - Panes
+
+extension BrowserSplitViewController {
+    static let onePaneWidth: CGFloat = 400
+
+    var otherPane: BrowserPane? { panes.first { $0 !== activePane } }
+
+    private func wire(_ pane: BrowserPane) {
+        let content = pane.content
+        content.onActivate = { [weak self, weak pane] in
+            if let self, let pane { self.activate(pane) }
+        }
+        content.onSelectionChange = { [weak self, weak pane] objects in
+            guard let self, let pane, pane === self.activePane else { return }
+            self.inspector.present(objects: objects, provider: pane.provider, containerName: pane.containerName)
+            // Finder keeps the open Quick Look panel following the selection.
+            self.refreshQuickLookForSelection()
+        }
+        content.onDropObjects = { [weak self, weak pane] objects, location in
+            if let self, let pane { self.copyObjects(objects, to: location, in: pane) }
+        }
+        content.onDropFiles = { [weak self, weak pane] urls, location in
+            guard let self, let provider = pane?.provider else { return }
+            self.startUpload(sources: urls, to: location, provider: provider)
+        }
+        content.onFilterCleared = { [weak self, weak pane] in
+            if let self, pane === self.activePane { self.onFilterChange?("") }
+        }
+        content.onLocationChange = { [weak self, weak pane] location in
+            guard let self, let pane else { return }
+            if let location, !pane.isNavigatingHistory, !pane.content.isFocusMove {
+                // Back/Forward set the location themselves; recording that would both
+                // duplicate the entry and wipe the forward stack. Arrowing between open
+                // columns is a focus move, not a visit, so it stays out of history too.
+                pane.history.record(location)
+            }
+            if location != nil { (NSApp.delegate as? AppDelegate)?.scheduleSessionSave() }
+            guard pane === self.activePane else { return }
+            // Finder titles a window with the folder you're looking at; track it so
+            // the Window menu lists distinguishable entries.
+            self.updateWindowTitle(for: location)
+            guard let location else { return }
+            StrataDefaults.lastLocation = location
+            self.uploadWaitingDockFiles()
+        }
+    }
+
+    /// Whichever pane has the keyboard is the active one, however it got there: a click, Tab,
+    /// or VoiceOver.
+    private func followFocus() {
+        guard focusObservation == nil, let window = view.window else { return }
+        focusObservation = window.observe(\.firstResponder) { [weak self] window, _ in
+            MainActor.assumeIsolated {
+                guard let self, let focused = window.firstResponder as? NSView,
+                      let pane = self.panes.first(where: { focused.isDescendant(of: $0.content.view) }) else { return }
+                self.activate(pane)
+            }
+        }
+    }
+
+    /// Points the rest of the window at `pane`.
+    func activate(_ pane: BrowserPane) {
+        guard pane !== activePane, panes.contains(where: { $0 === pane }) else { return }
+        let previous = activePane
+        activePane = pane
+        // The keyboard comes too, or Delete would be about one pane and typing the other.
+        if let focused = view.window?.firstResponder as? NSView, focused.isDescendant(of: previous.content.view) {
+            pane.content.focus()
+        }
+        showActivePane()
+    }
+
+    private func showActivePane() {
+        let pane = activePane
+        for other in panes { other.content.standing = panes.count == 1 ? .alone : other === pane ? .active : .inactive }
+        sidebar.currentAccount = pane.account
+        if sidebar.containers != pane.containers || pane.account == nil { sidebar.setContainers(pane.containers) }
+        sidebar.show(selected: pane.containerName.map { StorageContainer(name: $0) })
+        browseModeControl.selectedSegment = pane.content.mode.rawValue
+        updateWindowTitle(for: pane.content.location)
+        inspector.present(objects: pane.content.selection, provider: pane.provider, containerName: pane.containerName)
+        refreshQuickLookForSelection()
+        onFilterChange?(pane.content.filterText)
+        view.window?.toolbar?.validateVisibleItems()
+        if let account = pane.account {
+            StrataDefaults.lastAccount = account
+            StrataDefaults.lastLocation = pane.content.location
+        }
+    }
+
+    /// Opens a second pane where the first one is, or closes whichever isn't active.
+    @objc func toggleSecondPane(_ sender: Any?) {
+        if let other = otherPane {
+            other.cancelPendingWork()
+            panes = [activePane]
+            panesController.show([content])
+        } else {
+            let first = activePane
+            let second = addPane()
+            second.content.mode = first.content.mode
+            second.account = first.account
+            second.provider = first.provider
+            second.containers = first.containers
+            if let provider = first.provider { second.content.reset(for: provider) }
+            if let location = first.content.location {
+                second.containerName = location.container
+                second.content.location = location
+            }
+            // The new one's empty of selection and ready to go somewhere else.
+            activePane = second
+            second.content.focus()
+        }
+        splitViewItems[1].minimumThickness = panes.count > 1 ? PanesViewController.minimumPaneWidth * 2 + 1 : Self.onePaneWidth
+        showActivePane()
+        (NSApp.delegate as? AppDelegate)?.scheduleSessionSave()
+    }
+
+    private func addPane() -> BrowserPane {
+        let pane = BrowserPane()
+        wire(pane)
+        panes.append(pane)
+        panesController.show(panes.map(\.content))
+        pane.content.showsPathBar = content.showsPathBar
+        followFocus()
+        return pane
+    }
+
+    @objc func switchPane(_ sender: Any?) {
+        guard let other = otherPane else { NSSound.beep(); return }
+        activate(other)
+        other.content.focus()
+    }
+
+    /// Copies the selection to the folder the other pane is showing.
+    @objc func copyToOtherPane(_ sender: Any?) {
+        guard let account = activePane.account, let container = content.selectedContainerName, !content.selection.isEmpty,
+              let other = otherPane, let location = other.content.location else { NSSound.beep(); return }
+        copyObjects(content.selection.map { ObjectDrag(account: account, container: container, object: $0) }, to: location, in: other)
+    }
+
+    private func reopen(_ tab: BrowserSession.Tab) {
+        setBrowseMode(BrowseMode(rawValue: tab.mode) ?? .list)
+        connect(account: tab.account, restoring: tab.location)
+        guard let second = tab.second else { return }
+        let first = activePane
+        let pane = addPane()
+        pane.content.mode = BrowseMode(rawValue: second.mode) ?? .list
+        connect(account: second.account, restoring: second.location, in: pane)
+        activePane = first
+        splitViewItems[1].minimumThickness = PanesViewController.minimumPaneWidth * 2 + 1
+        showActivePane()
     }
 }
 

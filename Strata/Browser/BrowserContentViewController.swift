@@ -265,7 +265,9 @@ final class BrowserContentViewController: NSViewController {
     // MARK: - View
 
     override func loadView() {
-        view = NSView()
+        let root = PaneView()
+        root.onClick = { [weak self] in self?.onActivate?() }
+        view = root
 
         addChild(list)
         addChild(columns)
@@ -287,6 +289,11 @@ final class BrowserContentViewController: NSViewController {
 
         configurePathBar()
 
+        barBackground.boxType = .custom
+        barBackground.borderWidth = 0
+        barBackground.cornerRadius = 0
+        barBackground.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(barBackground)
         view.addSubview(contentContainer)
         view.addSubview(pathBarSeparator)
         view.addSubview(pathBar)
@@ -308,6 +315,11 @@ final class BrowserContentViewController: NSViewController {
             pathBarSeparator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pathBarSeparator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pathBarSeparator.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
+
+            barBackground.topAnchor.constraint(equalTo: pathBarSeparator.bottomAnchor),
+            barBackground.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            barBackground.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            barBackground.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
             pathBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             pathBar.trailingAnchor.constraint(equalTo: statusLabel.leadingAnchor, constant: -8),
@@ -357,6 +369,33 @@ final class BrowserContentViewController: NSViewController {
         pathBarSeparator.translatesAutoresizingMaskIntoConstraints = false
     }
 
+    // MARK: - Panes
+
+    /// Something happened here that ought to make this the window's active pane.
+    var onActivate: (() -> Void)?
+
+    enum Standing { case alone, active, inactive }
+
+    /// With two panes, each says which account it's in, and the active one's path bar is
+    /// tinted: the title bar can only speak for one of them.
+    var standing = Standing.alone {
+        didSet {
+            guard standing != oldValue else { return }
+            barBackground.fillColor = standing == .active ? .controlAccentColor.withAlphaComponent(0.18) : .clear
+            pathBar.alphaValue = standing == .inactive ? 0.6 : 1
+            view.setAccessibilityElement(standing != .alone)
+            view.setAccessibilityRole(.group)
+            view.setAccessibilityLabel(standing == .active ? "Active pane" : "Other pane")
+            updatePathBar(for: location)
+        }
+    }
+    private let barBackground = NSBox()
+
+    /// Puts the keyboard here, without selecting anything.
+    func focus() {
+        if !(mode == .list ? list.focus() : columns.focus()) { view.window?.makeFirstResponder(view) }
+    }
+
     // MARK: - Path bar
 
     private var aboveBar: NSLayoutConstraint?
@@ -365,6 +404,7 @@ final class BrowserContentViewController: NSViewController {
     var showsPathBar = true {
         didSet {
             pathBar.isHidden = !showsPathBar
+            barBackground.isHidden = !showsPathBar
             pathBarSeparator.isHidden = !showsPathBar
             statusLabel.isHidden = !showsPathBar
             // One off before the other on, so they never disagree.
@@ -406,6 +446,12 @@ final class BrowserContentViewController: NSViewController {
             return
         }
         var items: [NSPathControlItem] = []
+        if standing != .alone, let provider {
+            let account = NSPathControlItem()
+            account.title = provider.account.name
+            account.image = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil)
+            items.append(account)
+        }
         let root = NSPathControlItem()
         root.title = location.container
         root.image = folderPathIcon
@@ -420,12 +466,18 @@ final class BrowserContentViewController: NSViewController {
     }
 
     @objc private func pathBarClicked(_ sender: NSPathControl) {
+        onActivate?()
         guard let location = self.location, let clicked = sender.clickedPathItem,
-              let index = sender.pathItems.firstIndex(of: clicked) else { return }
+              let index = depth(of: clicked) else { return }
         // index 0 is the container root (empty prefix); index i keeps the first i segments.
         let newPrefix = index == 0 ? "" : location.segments[0..<index].map { $0 + "/" }.joined()
         guard newPrefix != location.prefix else { return }
         self.location = BrowserLocation(container: location.container, prefix: newPrefix)
+    }
+
+    /// 0 for the container, or for the account before it, then 1 for the first folder in it.
+    private func depth(of item: NSPathControlItem) -> Int? {
+        pathBar.pathItems.firstIndex(of: item).map { max(0, $0 - (standing == .alone ? 0 : 1)) }
     }
 
     /// Copy the full path (container/prefix…) up to the right-clicked segment, or the
@@ -434,7 +486,7 @@ final class BrowserContentViewController: NSViewController {
         guard let location = self.location else { return }
         let segments = location.segments
         let count: Int
-        if let clicked = pathBar.clickedPathItem, let index = pathBar.pathItems.firstIndex(of: clicked) {
+        if let clicked = pathBar.clickedPathItem, let index = depth(of: clicked) {
             count = index
         } else {
             count = segments.count

@@ -884,6 +884,12 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     }
 
     /// Moves the keyboard to the column Find is narrowing; false when it has no rows.
+    func focus() -> Bool {
+        guard let index = columns.lastIndex(where: { $0.location == location }) else { return false }
+        focusColumn(at: index)
+        return true
+    }
+
     func focusFilteredRows() -> Bool {
         guard let index = columns.lastIndex(where: { $0.location == location }),
               !columns[index].items.isEmpty else { return false }

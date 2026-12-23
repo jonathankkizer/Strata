@@ -10,12 +10,27 @@ import Foundation
 /// where you were is what the "Reopen windows" preference promises.
 struct BrowserSession: Codable, Equatable, Sendable {
 
+    /// Where one pane was.
+    struct Pane: Codable, Equatable, Sendable {
+        var account: ProviderAccount
+        var container: String?
+        var prefix: String
+        var mode: Int
+
+        var location: BrowserLocation? {
+            container.map { BrowserLocation(container: $0, prefix: prefix) }
+        }
+    }
+
     struct Tab: Codable, Equatable, Sendable {
         var account: ProviderAccount
         var container: String?
         var prefix: String
         /// `BrowseMode` raw value: list or columns.
         var mode: Int
+        /// The other pane, in a tab showing two. Absent from sessions saved before there
+        /// could be.
+        var second: Pane?
 
         /// What the tab is called before it has connected.
         var title: String {
