@@ -215,6 +215,7 @@ final class S3Provider: StorageProvider {
                     fileURL: fileURL,
                     contentType: contentType,
                     partSize: Int(plan.singleShotThreshold),
+                    replacesExisting: plan.replacesExisting,
                     resume: resumeState,
                     onProgress: onProgress
                 )
@@ -224,6 +225,7 @@ final class S3Provider: StorageProvider {
                     key: key,
                     fileURL: fileURL,
                     contentType: contentType,
+                    replacesExisting: plan.replacesExisting,
                     onProgress: onProgress
                 )
             }

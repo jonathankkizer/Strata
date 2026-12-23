@@ -141,6 +141,11 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     // MARK: - Content
 
+    /// The containers listed now, in order.
+    var containers: [StorageContainer] {
+        containersGroup.children.compactMap { ($0 as? SidebarContainerNode)?.container }
+    }
+
     func setContainers(_ containers: [StorageContainer]) {
         containersGroup.children = containers.map(SidebarContainerNode.init)
         // Calling an S3 user's buckets "containers" is the kind of small wrongness that

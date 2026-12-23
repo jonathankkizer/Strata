@@ -244,10 +244,11 @@ struct AzureBlobRESTClient: Sendable {
     // MARK: - Writes
 
     /// Single-shot upload from a file. Emits `PutBlob`.
-    func putBlob(container: String, key: String, fileURL: URL, contentType: String?, onProgress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
+    func putBlob(container: String, key: String, fileURL: URL, contentType: String?, replacesExisting: Bool = true, onProgress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
         let url = blobURL(container: container, blobKey: key)
         var headers = ["x-ms-blob-type": "BlockBlob"]
         if let contentType { headers["Content-Type"] = contentType }
+        if !replacesExisting { headers["If-None-Match"] = "*" }
         let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
         let delegate = onProgress.map { UploadProgressDelegate(baseOffset: 0, totalBytes: total, onProgress: $0) }
         _ = try await perform(method: "PUT", url: url, body: .file(fileURL), extraHeaders: headers, delegate: delegate)
@@ -267,6 +268,7 @@ struct AzureBlobRESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         blockSize: Int = 8 * 1024 * 1024,
+        replacesExisting: Bool = true,
         resume: UploadResumeState? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
@@ -274,11 +276,11 @@ struct AzureBlobRESTClient: Sendable {
         let size = max(1, blockSize)
         let resuming = state.prepare(for: fileURL, chunkSize: size)
         do {
-            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, state: state, onProgress: onProgress)
+            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
         } catch AzureBlobError.httpError(400, .some("InvalidBlockList"), _) where resuming {
             state.reset()
             state.prepare(for: fileURL, chunkSize: size)
-            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, state: state, onProgress: onProgress)
+            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
         }
         state.reset()
     }
@@ -289,6 +291,7 @@ struct AzureBlobRESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         blockSize size: Int,
+        replacesExisting: Bool,
         state: UploadResumeState,
         onProgress: (@Sendable (Int64, Int64) -> Void)?
     ) async throws {
@@ -341,6 +344,7 @@ struct AzureBlobRESTClient: Sendable {
         let blockListURL = endpoint.url(container: container, key: key, query: [(name: "comp", value: "blocklist")])
         var headers = ["Content-Type": "application/xml"]
         if let contentType { headers["x-ms-blob-content-type"] = contentType }
+        if !replacesExisting { headers["If-None-Match"] = "*" }
         _ = try await perform(method: "PUT", url: blockListURL, body: .data(Data(xml.utf8)), extraHeaders: headers)
     }
 
@@ -484,6 +488,9 @@ struct AzureBlobRESTClient: Sendable {
             return StorageProviderError.unauthorized
         case (403, "AuthorizationFailure"):
             return StorageProviderError.networkRestricted(account: account)
+        case (409, "BlobAlreadyExists"), (412, "ConditionNotMet"):
+            // The only condition Strata sends is "unless something is there already".
+            return StorageProviderError.alreadyExists
         case (403, _):
             return StorageProviderError.dataPlaneForbidden(account: account)
         default:

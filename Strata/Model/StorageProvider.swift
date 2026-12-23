@@ -144,6 +144,8 @@ enum StorageProviderError: Error, Sendable, Equatable {
     /// The local file was edited, truncated or removed while it was being uploaded, so
     /// what reached the service is a mix of two versions and wasn't committed.
     case sourceChanged
+    /// Something is already at the key, and the upload wasn't allowed to replace it.
+    case alreadyExists
     /// The service said there was more to list but not how to get it. Reporting the
     /// part that arrived as the whole folder would make a folder delete miss things.
     case incompleteListing

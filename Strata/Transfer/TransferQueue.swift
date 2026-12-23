@@ -79,6 +79,13 @@ final class TransferQueue {
             .map { $0.localURL.standardizedFileURL.path })
     }
 
+    /// Keys that unfinished uploads are headed for, which nothing on the service shows yet.
+    func claimedUploadKeys(in container: StorageContainer, account: ProviderAccount) -> Set<String> {
+        Set(transfers.lazy
+            .filter { $0.direction == .upload && $0.isActive && $0.container.name == container.name && $0.provider.account == account }
+            .map(\.key))
+    }
+
     private func enqueue(_ item: TransferItem) {
         transfers.insert(item, at: 0)   // newest on top
         postChange()

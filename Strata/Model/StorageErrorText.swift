@@ -63,6 +63,11 @@ enum StorageErrorText {
                 summary: "The file changed while it was being uploaded.",
                 suggestion: "Nothing was replaced. Try again once the file is no longer being written to."
             )
+        case StorageProviderError.alreadyExists:
+            return Message(
+                summary: "Something with this name is already there.",
+                suggestion: "Upload it again to choose whether to replace it."
+            )
         case StorageProviderError.incompleteListing:
             return Message(
                 summary: "\(kind.displayName) stopped before the end of the list.",

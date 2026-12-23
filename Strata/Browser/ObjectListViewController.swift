@@ -347,7 +347,12 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         loadTask?.cancel()
         loadToken += 1
         guard let provider, let location else {
+            // Nowhere to be (switching accounts): the old rows would otherwise stay
+            // underneath the message, still selected.
             shownLocation = nil
+            loaded = []
+            items = []
+            tableView.reloadData()
             return
         }
         let token = loadToken

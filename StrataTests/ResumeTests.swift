@@ -204,6 +204,7 @@ struct ResumeRequest: Sendable {
     let method: String
     let query: String
     let body: String
+    var ifNoneMatch: String?
 
     var blockID: String? {
         query.split(separator: "&").first { $0.hasPrefix("blockid=") }
@@ -277,7 +278,7 @@ final class ResumeStub: URLProtocol {
         let method = request.httpMethod ?? "GET"
         let query = url.query(percentEncoded: true) ?? ""
         let body = bodyData()
-        let entry = ResumeRequest(method: method, query: query, body: String(data: body, encoding: .utf8) ?? "")
+        let entry = ResumeRequest(method: method, query: query, body: String(data: body, encoding: .utf8) ?? "", ifNoneMatch: request.value(forHTTPHeaderField: "If-None-Match"))
         let hook = Self.lock.withLock {
             Self.log[host, default: []].append(entry)
             return Self.hooks[host]

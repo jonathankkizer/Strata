@@ -262,6 +262,7 @@ struct S3RESTClient: Sendable {
         key: String,
         fileURL: URL,
         contentType: String?,
+        replacesExisting: Bool = true,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
         guard let url = endpoint.objectURL(bucket: bucket, key: key) else {
@@ -269,6 +270,7 @@ struct S3RESTClient: Sendable {
         }
         var headers: [String: String] = [:]
         if let contentType { headers["Content-Type"] = contentType }
+        if !replacesExisting { headers["If-None-Match"] = "*" }
 
         let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
         let delegate = onProgress.map {
@@ -325,6 +327,7 @@ struct S3RESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         partSize: Int = 8 * 1024 * 1024,
+        replacesExisting: Bool = true,
         resume: UploadResumeState? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
@@ -341,11 +344,11 @@ struct S3RESTClient: Sendable {
         let resuming = state.uploadID != nil
 
         do {
-            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
+            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, replacesExisting: replacesExisting, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
         } catch S3Error.httpError(404, .some("NoSuchUpload"), _) where resuming {
             state.reset()
             state.prepare(for: fileURL, chunkSize: partSize)
-            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
+            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, replacesExisting: replacesExisting, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
         }
     }
 
@@ -356,6 +359,7 @@ struct S3RESTClient: Sendable {
         contentType: String?,
         partSize: Int,
         source: FileFingerprint?,
+        replacesExisting: Bool,
         state: UploadResumeState,
         keepOnFailure: Bool,
         onProgress: (@Sendable (Int64, Int64) -> Void)?
@@ -406,13 +410,13 @@ struct S3RESTClient: Sendable {
             guard !parts.isEmpty else {
                 try await abortMultipartUpload(bucket: bucket, key: key, uploadID: uploadID)
                 state.reset()
-                try await putObject(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, onProgress: onProgress)
+                try await putObject(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, replacesExisting: replacesExisting, onProgress: onProgress)
                 return
             }
             // Parts read before and after an edit don't belong to any one version of the
             // file, so check before making them an object.
             guard FileFingerprint(fileURL) == source else { throw StorageProviderError.sourceChanged }
-            try await completeMultipartUpload(bucket: bucket, key: key, uploadID: uploadID, parts: parts)
+            try await completeMultipartUpload(bucket: bucket, key: key, uploadID: uploadID, parts: parts, replacesExisting: replacesExisting)
             state.reset()
         } catch {
             let stopped = error is CancellationError || (error as? URLError)?.code == .cancelled
@@ -499,7 +503,8 @@ struct S3RESTClient: Sendable {
         bucket: String,
         key: String,
         uploadID: String,
-        parts: [(number: Int, etag: String)]
+        parts: [(number: Int, etag: String)],
+        replacesExisting: Bool = true
     ) async throws {
         guard let url = multipartURL(
             bucket: bucket,
@@ -509,13 +514,15 @@ struct S3RESTClient: Sendable {
             throw S3Error.malformedResponse
         }
         let body = Data(Self.completionXML(parts: parts).utf8)
+        var headers = ["Content-Type": "application/xml"]
+        if !replacesExisting { headers["If-None-Match"] = "*" }
         _ = try await perform(
             method: "POST",
             url: url,
             payload: .data(body),
             bucket: bucket,
             body: .data(body),
-            extraHeaders: ["Content-Type": "application/xml"],
+            extraHeaders: headers,
             mayFailWithSuccessStatus: true
         )
     }
@@ -715,6 +722,9 @@ struct S3RESTClient: Sendable {
         case "RequestTimeTooSkewed":
             // A 403, and not a permissions problem: the Mac's clock is off.
             return StorageProviderError.clockSkewed
+        case "PreconditionFailed", "ConditionalRequestConflict":
+            // The only condition Strata sends is "unless something is there already".
+            return StorageProviderError.alreadyExists
         case "NoSuchBucket":
             return S3Error.noSuchBucket(bucket ?? "")
         default:

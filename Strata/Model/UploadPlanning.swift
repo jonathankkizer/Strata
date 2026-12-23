@@ -3,9 +3,11 @@ import UniformTypeIdentifiers
 
 struct PlannedUpload: Sendable {
     let url: URL
-    let key: String
-    let plan: UploadPlan
+    var key: String
+    var plan: UploadPlan
     let contentType: String?
+    /// The key prefix of the dropped folder this came from; nil for a loose file.
+    var root: String?
 }
 
 /// Expands dropped or chosen URLs into per-file uploads. Regular files map
@@ -52,7 +54,8 @@ enum UploadPlanning {
                         url: fileURL,
                         key: key,
                         plan: UploadPlan(byteCount: size, target: target),
-                        contentType: contentType
+                        contentType: contentType,
+                        root: prefix + url.lastPathComponent + "/"
                     ))
                 }
             } else {
