@@ -133,7 +133,13 @@ struct UpdateAlertController {
             return NSAttributedString(string: body, attributes: attributes)
         }
         let rendered = NSMutableAttributedString(parsed)
-        rendered.addAttributes(attributes, range: NSRange(location: 0, length: rendered.length))
+        let everything = NSRange(location: 0, length: rendered.length)
+        rendered.addAttributes(attributes, range: everything)
+        // A text view opens whatever a link names, `file:` and `smb:` included.
+        rendered.enumerateAttribute(.link, in: everything) { value, range, _ in
+            let url = value as? URL ?? (value as? String).flatMap(URL.init(string:))
+            if url?.scheme?.lowercased() != "https" { rendered.removeAttribute(.link, range: range) }
+        }
         return rendered
     }
 }

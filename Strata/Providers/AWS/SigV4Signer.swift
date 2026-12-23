@@ -74,7 +74,10 @@ struct SigV4Signer: Sendable {
         }
         if let host = request.url?.host, signed.value(forHTTPHeaderField: "host") == nil {
             // URLSession sets Host itself, but it must be present to be signed.
-            signed.setValue(host, forHTTPHeaderField: "host")
+            // The port is part of it unless it's the scheme's own (MinIO on :9000).
+            let standard = request.url?.scheme == "http" ? 80 : 443
+            let port = request.url?.port.flatMap { $0 == standard ? nil : ":\($0)" } ?? ""
+            signed.setValue(host + port, forHTTPHeaderField: "host")
         }
 
         let headers = signed.allHTTPHeaderFields ?? [:]

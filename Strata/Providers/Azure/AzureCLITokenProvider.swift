@@ -87,6 +87,7 @@ actor AzureCLITokenProvider: AzureTokenSource {
 
     private let configuration: Configuration
     private var cached: AzureAccessToken?
+    private var cachedAt = Date.distantPast
     /// The refresh in progress, if any. Without this, every request that arrives
     /// while the cache is stale starts its own `az` — eight at once during a delete.
     private var refreshing: Task<AzureAccessToken, any Error>?
@@ -109,12 +110,17 @@ actor AzureCLITokenProvider: AzureTokenSource {
         defer { refreshing = nil }
         let fresh = try await task.value
         cached = fresh
+        cachedAt = Date()
         return fresh
     }
 
     /// Drops the cached token (e.g. after a 401), forcing a fresh mint next call.
     func invalidate() async {
         cached = nil
+    }
+
+    func invalidate(issuedBefore date: Date) async {
+        if cachedAt <= date { cached = nil }
     }
 
     // MARK: - Minting

@@ -32,30 +32,50 @@ struct DeletionRun: Sendable {
         for chunk in plan.batches.flatMap({ $0.chunked(into: Self.concurrency) }) {
             if Task.isCancelled { break }
 
-            let chunkFailures = await withTaskGroup(of: DeletionFailure?.self) { group in
+            let (chunkFailures, done) = await withTaskGroup(of: Outcome.self) { group in
                 for key in chunk {
                     group.addTask {
                         do {
                             try await provider.delete(key: key, in: container)
-                            return nil
+                            return .deleted
+                        } catch where Self.isCancellation(error) {
+                            // Stop was pressed. Not a failure, and not known to be gone.
+                            return .stopped
                         } catch {
-                            return DeletionFailure(key: key, message: error.localizedDescription)
+                            return .failed(DeletionFailure(
+                                key: key,
+                                message: StorageErrorText.summary(for: error, kind: provider.kind)
+                            ))
                         }
                     }
                 }
                 var collected: [DeletionFailure] = []
-                for await failure in group {
-                    if let failure { collected.append(failure) }
+                var done = 0
+                for await outcome in group {
+                    switch outcome {
+                    case .deleted: done += 1
+                    case .failed(let failure): done += 1; collected.append(failure)
+                    case .stopped: break
+                    }
                 }
-                return collected
+                return (collected, done)
             }
 
             failures.append(contentsOf: chunkFailures)
-            finished += chunk.count
+            finished += done
             onProgress(finished)
         }
 
         return failures
+    }
+
+    private enum Outcome: Sendable {
+        case deleted, stopped
+        case failed(DeletionFailure)
+    }
+
+    private static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 }
 

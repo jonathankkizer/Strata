@@ -95,6 +95,7 @@ actor AWSCLICredentialProvider: AWSCredentialSource {
     /// instead of requiring an installed, configured AWS CLI.
     private let runner: @Sendable ([String]) async throws -> Data
     private var cached: AWSCredentials?
+    private var cachedAt = Date.distantPast
     /// The fetch in progress, so concurrent callers share one `aws` run.
     private var refreshing: Task<AWSCredentials, any Error>?
 
@@ -137,12 +138,17 @@ actor AWSCLICredentialProvider: AWSCredentialSource {
             throw AWSCLIError.credentialsExpired(profile: configuration.profile)
         }
         cached = fresh
+        cachedAt = Date()
         return fresh
     }
 
     /// Drops the cache (e.g. after a 403), forcing a fresh resolve next call.
     func invalidate() async {
         cached = nil
+    }
+
+    func invalidate(issuedBefore date: Date) async {
+        if cachedAt <= date { cached = nil }
     }
 
     // MARK: - Fetching

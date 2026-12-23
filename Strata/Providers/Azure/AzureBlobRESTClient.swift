@@ -156,8 +156,9 @@ struct AzureBlobRESTClient: Sendable {
 
             let data = try await get(endpoint.url(container: container, query: query))
             let parsed = try BlobListXMLParser().parse(data)
-            results.append(contentsOf: parsed.objects)
-            await onPage?(parsed.objects)
+            // Handed over or collected, not both: a second copy of a huge folder is
+            // memory nobody reads.
+            if let onPage { await onPage(parsed.objects) } else { results.append(contentsOf: parsed.objects) }
             marker = try Self.advance(from: marker, to: parsed.nextMarker)
         } while marker != nil
         return results
@@ -223,7 +224,7 @@ struct AzureBlobRESTClient: Sendable {
 
         guard (200..<300).contains(http.statusCode) else {
             // A resumed request replays the original's headers, token and all.
-            if resumed { throw DownloadResumeRejected() }
+            if resumed, !RetryPolicy.isTransient(status: http.statusCode) { throw DownloadResumeRejected() }
             // A failed GET still writes a body — Azure's error XML — to the temp file.
             let body = (try? String(contentsOf: temporaryURL, encoding: .utf8)) ?? ""
             throw Self.failure(status: http.statusCode, body: body, response: http, account: endpoint.account)
@@ -273,7 +274,7 @@ struct AzureBlobRESTClient: Sendable {
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
         let state = resume ?? UploadResumeState()
-        let size = max(1, blockSize)
+        let size = Self.effectiveBlockSize(requested: blockSize, fileSize: FileFingerprint(fileURL).map { Int64($0.size) } ?? 0)
         let resuming = state.prepare(for: fileURL, chunkSize: size)
         do {
             try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
@@ -283,6 +284,17 @@ struct AzureBlobRESTClient: Sendable {
             try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
         }
         state.reset()
+    }
+
+    /// Azure's cap on blocks per blob. At 8 MiB each that's about 390 GiB, so a larger
+    /// file needs larger blocks or it fails after sending everything before the limit.
+    static let maximumBlockCount = 50_000
+
+    static func effectiveBlockSize(requested: Int, fileSize: Int64) -> Int {
+        let needed = (fileSize + Int64(maximumBlockCount) - 1) / Int64(maximumBlockCount)
+        guard needed > Int64(requested) else { return max(1, requested) }
+        let mebibyte: Int64 = 1024 * 1024
+        return Int((needed + mebibyte - 1) / mebibyte * mebibyte)
     }
 
     private func putBlocksAndCommit(
@@ -432,10 +444,13 @@ struct AzureBlobRESTClient: Sendable {
     /// minted for a different `az login` than the one now active. Dropping it and
     /// asking once more costs one request, and saves the user from reconnecting.
     private func retryingOnceIfRejected<T>(_ attempt: () async throws -> T) async throws -> T {
+        let started = Date()
         do {
             return try await attempt()
         } catch StorageProviderError.unauthorized {
-            await tokenSource.invalidate()
+            // Only what this attempt could have used: several requests refused together
+            // would otherwise each throw away the replacement the first one fetched.
+            await tokenSource.invalidate(issuedBefore: started)
             return try await attempt()
         }
     }
@@ -473,7 +488,10 @@ struct AzureBlobRESTClient: Sendable {
     /// `error(...)`, marked transient when trying again could work — Azure's 503
     /// `ServerBusy` and 500 `OperationTimedOut` among them.
     static func failure(status: Int, body: String, response: HTTPURLResponse, account: String) -> any Error {
-        let mapped = error(status: status, body: body, account: account)
+        let mapped = error(
+            status: status, body: body, account: account,
+            headerCode: response.value(forHTTPHeaderField: "x-ms-error-code")
+        )
         guard RetryPolicy.isTransient(status: status) else { return mapped }
         return TransientFailure(underlying: mapped, retryAfter: RetryPolicy.retryAfter(from: response))
     }
@@ -481,8 +499,11 @@ struct AzureBlobRESTClient: Sendable {
     /// Maps a failed response onto something the UI can explain. A 403 is not always
     /// a missing role: `AuthorizationFailure` is the account's firewall turning the
     /// request away, and `AuthenticationFailed` is the token itself being refused.
-    static func error(status: Int, body: String, account: String) -> any Error {
-        let code = errorCode(in: body)
+    ///
+    /// The code is in a header as well as the body, and a HEAD's reply has no body, so
+    /// from that alone every refusal of an inspector request looked like a missing role.
+    static func error(status: Int, body: String, account: String, headerCode: String? = nil) -> any Error {
+        let code = errorCode(in: body) ?? headerCode
         switch (status, code) {
         case (401, _), (403, "AuthenticationFailed"), (403, "InvalidAuthenticationInfo"):
             return StorageProviderError.unauthorized

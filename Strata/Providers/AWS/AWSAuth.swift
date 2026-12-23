@@ -24,10 +24,14 @@ protocol AWSCredentialSource: Sendable {
     func credentials(asOf now: Date) async throws -> AWSCredentials
     /// Forget any cached credentials, because the service just refused them.
     func invalidate() async
+    /// The same, unless what's cached was fetched after `date`, and so wasn't what was
+    /// refused.
+    func invalidate(issuedBefore date: Date) async
 }
 
 extension AWSCredentialSource {
     func invalidate() async {}
+    func invalidate(issuedBefore date: Date) async { await invalidate() }
 }
 
 enum AWSAuth {

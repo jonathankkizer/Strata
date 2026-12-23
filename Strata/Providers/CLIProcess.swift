@@ -249,8 +249,18 @@ private actor ShellLookup {
         var found: String?
         // `name` is always one of our own literals ("az", "aws"), never user input, so
         // interpolating it into the command is safe.
-        if let data = try? await CLIProcess.run(binary: shell, arguments: ["-l", "-c", "command -v \(name)"], timeout: .seconds(5)),
-           let line = String(data: data, encoding: .utf8)?
+        let data: Data
+        do {
+            data = try await CLIProcess.run(binary: shell, arguments: ["-l", "-c", "command -v \(name)"], timeout: .seconds(5))
+        } catch CLIProcess.Failure.exited {
+            answers[name] = .some(nil)   // the shell looked, and there's no such command
+            return nil
+        } catch {
+            // Cancelled, or a slow profile ran out the clock: no answer, so ask again
+            // next time rather than reporting the CLI missing until a relaunch.
+            return nil
+        }
+        if let line = String(data: data, encoding: .utf8)?
                .split(separator: "\n").last.map({ $0.trimmingCharacters(in: .whitespaces) }),
            line.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: line) {
             found = line

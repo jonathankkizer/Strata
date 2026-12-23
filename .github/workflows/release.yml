@@ -32,6 +32,11 @@ jobs:
             -destination 'platform=macOS,arch=arm64' \
             test
 
+      # Also before the certificate: this runs code from outside the repository, which
+      # has no business sharing a machine with an unlocked signing key.
+      - name: Install create-dmg
+        run: brew install create-dmg
+
       - name: Import signing certificate
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
@@ -48,10 +53,13 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
 
           security import $CERT_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          rm -f $CERT_PATH
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
           security list-keychain -d user -s $KEYCHAIN_PATH
 
       - name: Build app
+        env:
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
         run: |
           # The tag is the version. Without this the shipped app reports whatever
           # MARKETING_VERSION happens to be committed, regardless of what was tagged.
@@ -66,14 +74,20 @@ jobs:
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="${{ secrets.SIGNING_IDENTITY }}" \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
             CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
             OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime" \
             clean build
 
+      # Nothing after the build signs anything.
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+          rm -f $RUNNER_TEMP/build_certificate.p12
+
       - name: Create DMG
         run: |
-          brew install create-dmg
           mkdir -p dist
           create-dmg \
             --volname "Strata" \
