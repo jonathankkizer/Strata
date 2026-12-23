@@ -403,6 +403,11 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     }
 
     /// Moves the keyboard to the rows, with something selected; false when there are none.
+    /// Shrinks the columns to the width there is, for a pane that opened wider than it is now.
+    func fitColumns() { tableView.sizeToFit() }
+
+    func focus() -> Bool { !tableView.isHiddenOrHasHiddenAncestor && view.window?.makeFirstResponder(tableView) == true }
+
     func focusRows() -> Bool {
         guard !items.isEmpty else { return false }
         if tableView.selectedRow < 0 { tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }

@@ -263,6 +263,17 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         select(row: outlineView.row(forItem: node))
     }
 
+    /// Highlights a container that's already open, or nothing, without going there. A
+    /// favorite for the same account's container stays highlighted.
+    func show(selected container: StorageContainer?) {
+        if let favorite = (outlineView.item(atRow: outlineView.selectedRow) as? SidebarFavoriteNode)?.favorite,
+           favorite.account == currentAccount, favorite.container == container?.name { return }
+        suppressSelectionCallback = true
+        defer { suppressSelectionCallback = false }
+        if let container { select(container) }
+        if (outlineView.item(atRow: outlineView.selectedRow) as? SidebarContainerNode)?.container != container { outlineView.deselectAll(nil) }
+    }
+
     // MARK: - NSOutlineViewDataSource
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {

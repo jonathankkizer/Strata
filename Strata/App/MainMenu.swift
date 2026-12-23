@@ -74,6 +74,7 @@ enum MainMenu {
             // Return does this in the browser; as a menu shortcut it would be taken from
             // every sheet and text field.
             menu.addItem(withTitle: "Rename", action: #selector(BrowserSplitViewController.renameSelection(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: "Copy to Other Pane", action: #selector(BrowserSplitViewController.copyToOtherPane(_:)), keyEquivalent: "")
             menu.addItem(.separator())
             // Targets nil so it routes through the responder chain to the key
             // window's BrowserSplitViewController. Cmd+K mirrors Finder's
@@ -159,6 +160,7 @@ enum MainMenu {
             // Finder convention: ⌃⌘S toggles the sidebar.
             let toggleSidebar = menu.addItem(withTitle: "Hide Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
             toggleSidebar.keyEquivalentModifierMask = [.command, .control]
+            menu.addItem(withTitle: "Show Two Panes", action: #selector(BrowserSplitViewController.toggleSecondPane(_:)), keyEquivalent: "\\")
             // Finder's shortcut.
             let pathBar = menu.addItem(withTitle: "Hide Path Bar", action: #selector(BrowserSplitViewController.togglePathBar(_:)), keyEquivalent: "p")
             pathBar.keyEquivalentModifierMask = [.command, .option]
@@ -188,6 +190,8 @@ enum MainMenu {
                 keyEquivalent: String(utf16CodeUnits: [unichar(NSUpArrowFunctionKey)], count: 1)
             )
             enclosing.keyEquivalentModifierMask = [.command]
+            let other = menu.addItem(withTitle: "Other Pane", action: #selector(BrowserSplitViewController.switchPane(_:)), keyEquivalent: "\\")
+            other.keyEquivalentModifierMask = [.command, .option]
             menu.addItem(.separator())
             let goTo = menu.addItem(withTitle: "Go to Folder…", action: #selector(BrowserSplitViewController.goToFolder(_:)), keyEquivalent: "g")
             goTo.keyEquivalentModifierMask = [.command, .shift]

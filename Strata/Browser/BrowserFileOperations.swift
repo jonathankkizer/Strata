@@ -53,7 +53,7 @@ extension BrowserSplitViewController {
     /// Return, as in the Finder: edits the selected name where it is.
     @objc func renameSelection(_ sender: Any?) {
         guard let provider, let containerName = content.selectedContainerName else { NSSound.beep(); return }
-        let content = content
+        let pane = activePane, content = content
         let container = StorageContainer(name: containerName)
         let began = content.beginRename { [weak self] object, name in
             guard let self else { return false }
@@ -63,7 +63,7 @@ extension BrowserSplitViewController {
             }
             Task {
                 // Not renamed after all: the row is showing the name that was typed.
-                if await !self.rename(object, to: name, in: container, provider: provider) { content.reload() }
+                if await !self.rename(object, to: name, in: container, provider: provider, pane: pane) { content.reload() }
             }
             return true
         }
@@ -72,7 +72,8 @@ extension BrowserSplitViewController {
 
     /// Queues what a rename takes: a copy to the new key, then a delete, for one object or
     /// for everything in a folder. False when it isn't going ahead.
-    func rename(_ object: StorageObject, to name: String, in container: StorageContainer, provider: any StorageProvider) async -> Bool {
+    func rename(_ object: StorageObject, to name: String, in container: StorageContainer, provider: any StorageProvider, pane: BrowserPane? = nil) async -> Bool {
+        let pane = pane ?? activePane, content = pane.content
         let newKey = CopyPlanning.parent(of: object.key) + name + (object.isPrefix ? "/" : "")
         guard newKey != object.key else { return false }
         let oldName = CopyPlanning.name(of: object.key)
@@ -95,7 +96,7 @@ extension BrowserSplitViewController {
             if object.isPrefix || StrataDefaults.askBeforeUploading {
                 guard await confirmRename(of: oldName, to: name, planned, provider: provider) else { return false }
             }
-            reveal(newKey)
+            pane.keyToReveal = newKey
             enqueue(planned, from: container, source: provider, to: container, destination: provider, removingOriginals: true)
             return true
         } catch CopyPlanning.Problem.dataLake {
@@ -127,14 +128,14 @@ extension BrowserSplitViewController {
     /// Copies objects dropped or pasted here from anywhere in Strata, which may be another
     /// account. It never moves them: a drag that deletes what it came from is too easy to do
     /// by accident, with nothing to undo it.
-    func copyObjects(_ drags: [ObjectDrag], to location: BrowserLocation) {
-        guard let provider, let first = drags.first else { NSSound.beep(); return }
+    func copyObjects(_ drags: [ObjectDrag], to location: BrowserLocation, in pane: BrowserPane? = nil) {
+        let pane = pane ?? activePane, content = pane.content
+        guard let provider = pane.provider, let first = drags.first else { NSSound.beep(); return }
         // One selection comes from one folder.
         guard drags.allSatisfy({ $0.account == first.account && $0.container == first.container }) else { NSSound.beep(); return }
         // The same gate as connecting: the name becomes the host a token is sent to.
         if first.account.kind == .azureBlob, !AzureStorageEndpoint.isValidAccountName(first.account.name) { NSSound.beep(); return }
-        let source = first.account == provider.account ? provider : makeProvider(first.account)
-        let content = content
+        let source = first.account == provider.account ? provider : panes.first { $0.account == first.account }?.provider ?? makeProvider(first.account)
         Task { @MainActor in
             defer { content.showNotice(nil) }
             await self.copyObjects(drags.map(\.object), from: StorageContainer(name: first.container), source: source, to: location, destination: provider, content: content)
