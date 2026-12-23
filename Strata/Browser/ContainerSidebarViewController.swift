@@ -346,12 +346,14 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         guard let drag = LocationDrag.read(from: info.draggingPasteboard) else { return false }
 
         if let id = drag.favoriteID {
-            FavoritesStore.shared.move(id: id, to: index < 0 ? FavoritesStore.shared.favorites.count : index)
+            FavoritesStore.shared.perform(
+                .move(id, to: index < 0 ? FavoritesStore.shared.favorites.count : index), undo: view.window?.undoManager
+            )
             return true
         }
 
         let favorite = Favorite(account: drag.account, location: drag.location)
-        return FavoritesStore.shared.add(favorite, at: index < 0 ? nil : index)
+        return FavoritesStore.shared.perform(.add(favorite, at: index < 0 ? nil : index), undo: view.window?.undoManager)
     }
 
     private func fileURLs(on pasteboard: NSPasteboard) -> [URL]? {
@@ -390,7 +392,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     @objc private func removeClickedFavorite(_ sender: Any?) {
         guard let favorite = clickedFavorite() else { return }
-        FavoritesStore.shared.remove(id: favorite.id)
+        FavoritesStore.shared.perform(.remove(favorite.id), undo: view.window?.undoManager)
     }
 
     // MARK: - Renaming
@@ -524,6 +526,8 @@ extension ContainerSidebarViewController: NSTextFieldDelegate {
         let row = outlineView.row(for: field)
         guard row >= 0,
               let node = outlineView.item(atRow: row) as? SidebarFavoriteNode else { return }
-        FavoritesStore.shared.rename(id: node.favorite.id, to: field.stringValue)
+        // Leaving the name as it was isn't giving it a custom one.
+        guard field.stringValue != node.favorite.displayName else { return }
+        FavoritesStore.shared.perform(.rename(node.favorite.id, to: field.stringValue), undo: view.window?.undoManager)
     }
 }

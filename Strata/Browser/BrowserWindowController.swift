@@ -23,6 +23,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }()
 
     private enum ToolbarID {
+        static let history = NSToolbarItem.Identifier("history")
         static let connect = NSToolbarItem.Identifier("connect")
         static let refresh = NSToolbarItem.Identifier("refresh")
         static let upload = NSToolbarItem.Identifier("upload")
@@ -165,6 +166,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = true
         window.toolbar = toolbar
+        // A toolbar saved before there were Back and Forward buttons gets them once.
+        if !StrataDefaults.hasAddedHistoryButtons {
+            StrataDefaults.hasAddedHistoryButtons = true
+            if !toolbar.items.contains(where: { $0.itemIdentifier == ToolbarID.history }) {
+                let separator = toolbar.items.firstIndex { $0.itemIdentifier == .sidebarTrackingSeparator }
+                toolbar.insertItem(withItemIdentifier: ToolbarID.history, at: separator.map { $0 + 1 } ?? 0)
+            }
+        }
         window.toolbarStyle = .unified
     }
 
@@ -218,11 +227,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, .flexibleSpace, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector]
+        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, .flexibleSpace, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector, .flexibleSpace, .space]
+        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector, .flexibleSpace, .space]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
@@ -233,6 +242,28 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
                 splitView: splitViewController.splitView,
                 dividerIndex: 0
             )
+        case ToolbarID.history:
+            let group = NSToolbarItemGroup(
+                itemIdentifier: itemIdentifier,
+                images: ["chevron.backward", "chevron.forward"].map { NSImage(systemSymbolName: $0, accessibilityDescription: nil) ?? NSImage() },
+                selectionMode: .momentary,
+                labels: ["Back", "Forward"],
+                target: splitViewController,
+                action: #selector(BrowserSplitViewController.navigateHistory(_:))
+            )
+            group.label = "Back/Forward"
+            group.isNavigational = true
+            // The overflow menu has no segments to click.
+            let menu = NSMenu(title: "Back/Forward")
+            menu.addItem(withTitle: "Back", action: #selector(BrowserSplitViewController.goBack(_:)), keyEquivalent: "")
+            menu.addItem(withTitle: "Forward", action: #selector(BrowserSplitViewController.goForward(_:)), keyEquivalent: "")
+            menu.items.forEach { $0.target = splitViewController }
+            let menuItem = NSMenuItem(title: "Back/Forward", action: nil, keyEquivalent: "")
+            menuItem.submenu = menu
+            group.menuFormRepresentation = menuItem
+            group.subitems[0].toolTip = "See folders you viewed previously"
+            group.subitems[1].toolTip = "See folders you viewed next"
+            return group
         case ToolbarID.connect:
             return toolbarButton(
                 id: itemIdentifier,

@@ -70,6 +70,24 @@ enum StrataDefaults {
         set { UserDefaults.strata.set(newValue, forKey: awsCLIPathKey) }
     }
 
+    private static let hidesPathBarKey = "HidesPathBar"
+
+    /// Whether new windows leave out the path bar. Stored as "hides" so that it's shown
+    /// until someone says otherwise.
+    static var hidesPathBar: Bool {
+        get { UserDefaults.strata.bool(forKey: hidesPathBarKey) }
+        set { UserDefaults.strata.set(newValue, forKey: hidesPathBarKey) }
+    }
+
+    private static let hasAddedHistoryButtonsKey = "HasAddedHistoryButtons"
+
+    /// Whether Back and Forward have been put in the toolbar of someone who already had
+    /// one saved. Once only, so taking them out again sticks.
+    static var hasAddedHistoryButtons: Bool {
+        get { UserDefaults.strata.bool(forKey: hasAddedHistoryButtonsKey) }
+        set { UserDefaults.strata.set(newValue, forKey: hasAddedHistoryButtonsKey) }
+    }
+
     private static let inspectorVisibleKey = "InspectorVisible"
 
     /// Whether the object inspector pane is shown. Off by default (a new window

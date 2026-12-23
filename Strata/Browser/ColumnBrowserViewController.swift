@@ -535,11 +535,11 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     // These act on the whole selection, as the list's do and as the rest of this menu
     // does: `menuNeedsUpdate` has already made the clicked row part of it.
 
-    @objc private func copyName(_ sender: Any?) {
+    @objc func copyName(_ sender: Any?) {
         copyToPasteboard(selectedObjects.map(displayName(for:)).joined(separator: "\n"))
     }
 
-    @objc private func copyPath(_ sender: Any?) {
+    @objc func copyPath(_ sender: Any?) {
         copyToPasteboard(selectedObjects.map { object in
             var key = object.key
             if key.hasSuffix("/") { key.removeLast() }
@@ -547,7 +547,7 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         }.joined(separator: "\n"))
     }
 
-    @objc private func copyURL(_ sender: Any?) {
+    @objc func copyURL(_ sender: Any?) {
         let urls = selectedObjects.filter { !$0.isPrefix }.compactMap { objectURL?($0)?.absoluteString }
         guard !urls.isEmpty else { return }
         let pasteboard = NSPasteboard.general
@@ -1064,6 +1064,10 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     func forwardKeyDown(_ event: NSEvent) {
         activeColumn?.forwardKeyDown(event)
     }
+
+    func copyNames() { activeColumn?.copyName(nil) }
+    func copyPaths() { activeColumn?.copyPath(nil) }
+    func copyURLs() { activeColumn?.copyURL(nil) }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         item.action == #selector(copy(_:)) ? !selection.isEmpty : true

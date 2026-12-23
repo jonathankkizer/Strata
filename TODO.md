@@ -13,6 +13,71 @@ and protects data, so it goes first.
 
 ---
 
+## December 2026 review
+
+A second full review (v0.5.2, `main` at `8150db9`), by Claude and Gemini 4 Neon
+separately and then merged. Every claim was checked against the code before being
+worked on; the ones that didn't hold up are at the end.
+
+Done, on stacked branches:
+
+- [x] **Data safety and credentials** (PR #51, `fix/december-data-safety`): failed
+  uploads reported as successes, silent overwrites, resumed downloads joining two
+  versions of an object, sign-in tokens in the URL cache.
+- [x] **Backend reliability** (`fix/backend-reliability`): readable errors, S3 region
+  from the error body, Azure block sizes, management-client retries.
+- [x] **Interface state** (`fix/interface-state`) and **interface bugs**
+  (`fix/interface-bugs`): inspector, selection, account switching, Connect and Delete
+  sheets, sidebar drags, toolbar customisation, Quick Look, refresh after uploads.
+- [x] **Mac polish** (`feat/mac-polish`): Cancel All, speed and time left,
+  Back/Forward buttons, Copy Path/URL and Close Window menus, path bar toggle, undo
+  for favorites.
+
+Needs looking at on a real Mac, since none of this has been seen on screen: the
+customisation palette, the Transfers popover with its button hidden or in the overflow
+menu, Quick Look moving between two windows, sidebar drags, the Back/Forward buttons,
+and Close All with several tabs. Conditional writes need one run against real S3 and
+Azure accounts.
+
+Open, backend:
+
+- [ ] **D1. Downloads aren't quarantined.** Browsers mark what they save so that
+  Gatekeeper checks it; Strata doesn't. Decide whether to set
+  `com.apple.quarantine`.
+- [ ] **D2. Azure folder markers list as a blank row.** A blob named exactly like the
+  folder being listed has nothing left to show. Also `<Name Encoded="true">`.
+- [ ] **D3. Folder uploads skip files silently.** Hidden, unreadable and out-of-tree
+  files are left out without a word; say how many.
+- [ ] **D4. Multipart parts go one at a time.** Send a few at once.
+- [ ] **D5. A lost reply to CompleteMultipartUpload** leaves a finished upload
+  reported as failed, because the retry gets `NoSuchUpload`.
+- [ ] **D6. Credential refresh.** A cancelled caller still waits for a shared refresh.
+- [ ] **D7. Resume data** is dropped after a busy reply, and can be written after a
+  cancel has already returned.
+- [ ] **D8. A partial account list looks complete** when only some subscriptions fail.
+- [ ] **D9. China regions** (`cn-*`) need their own endpoint suffix.
+
+Open, interface:
+
+- [ ] **D10. Drop files on the Dock icon.** Needs `CFBundleDocumentTypes` in a real
+  Info.plist and `application(_:open:)`. Check that a `None` handler rank still takes
+  the drop, or Strata turns up in Open With for every file.
+- [ ] **D11. Sidebar menu** shows Rename and Remove, disabled, on containers.
+- [ ] **D12. Settings** mentions Event Grid even for S3, and accepts a CLI path that
+  isn't there without comment.
+
+Bigger, for `ROADMAP.md`: New Folder and Rename; recursive folder download; copying
+between buckets, accounts and windows, and a two-pane view (`DESIGN.md` promises both);
+S3-compatible services; sharing, which needs presigned links, since a plain URL to a
+private object only gives the recipient an error.
+
+Checked and not bugs: the Welcome window's Saved Places and the Connect sheet's list
+both lay out correctly; Quit can't interrupt a running delete, because AppKit won't quit
+while a sheet is open; and sorting 100,000 names takes 0.4 s, not a freeze (sorting by
+Kind was slow, and is fixed).
+
+---
+
 ## Tier 1 — actions that hit the wrong object or lose data
 
 All done in PR #34. Worth knowing for later work: a Data Lake (HNS) account
@@ -248,7 +313,7 @@ kill the CLI for the others; the 60 s timeout bounds it instead.
   scheduled check.
 - [x] **F2. Help.** (PR #38) ⌘? says "Help isn't available". Point it at the README /
   GitHub page with `NSWorkspace.open`.
-- [ ] **F3. Toolbar and tabs.** *Tab bar + fixed in PR #38.* No Back/Forward item group (Finder has it by
+- [ ] **F3. Toolbar and tabs.** *Tab bar + fixed in PR #38.* *Back/Forward is on `feat/mac-polish`.* No Back/Forward item group (Finder has it by
   default); no Download/Delete items; tooltips repeat labels. Tab bar has no + (no
   `newWindowForTab(_:)`).
 - [ ] **F4. Finder parity in the browser.** *PR #39 did: title-case sidebar
