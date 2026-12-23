@@ -35,6 +35,7 @@ final class BrowserContentViewController: NSViewController {
         didSet {
             list.provider = provider
             columns.provider = provider
+            header.name = provider?.account.name ?? ""
         }
     }
 
@@ -265,7 +266,7 @@ final class BrowserContentViewController: NSViewController {
     // MARK: - View
 
     override func loadView() {
-        let root = PaneView()
+        let root = PaneView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         root.onClick = { [weak self] in self?.onActivate?() }
         view = root
 
@@ -289,12 +290,11 @@ final class BrowserContentViewController: NSViewController {
 
         configurePathBar()
 
-        barBackground.boxType = .custom
-        barBackground.borderWidth = 0
-        barBackground.cornerRadius = 0
-        barBackground.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(barBackground)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.isHidden = true
+        header.onClose = { [weak self] in self?.onClose?() }
         view.addSubview(contentContainer)
+        view.addSubview(header)
         view.addSubview(pathBarSeparator)
         view.addSubview(pathBar)
         view.addSubview(statusLabel)
@@ -309,17 +309,18 @@ final class BrowserContentViewController: NSViewController {
         columns.onCountChange = { [weak self] in self?.updateStatus() }
 
         NSLayoutConstraint.activate([
-            contentContainer.topAnchor.constraint(equalTo: view.topAnchor),
+            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             contentContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             contentContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pathBarSeparator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pathBarSeparator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pathBarSeparator.bottomAnchor.constraint(equalTo: pathBar.topAnchor),
-
-            barBackground.topAnchor.constraint(equalTo: pathBarSeparator.bottomAnchor),
-            barBackground.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            barBackground.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            barBackground.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            // Said outright, because a separator takes its direction from its shape. A new
+            // pane starts with no width, where it decides it's vertical, and then grows to
+            // fill the pane and leaves the rows nothing.
+            pathBarSeparator.heightAnchor.constraint(equalToConstant: 1),
 
             pathBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
             pathBar.trailingAnchor.constraint(equalTo: statusLabel.leadingAnchor, constant: -8),
@@ -328,6 +329,9 @@ final class BrowserContentViewController: NSViewController {
             pathBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -3),
             pathBar.heightAnchor.constraint(equalToConstant: 20),
         ])
+        toTop = contentContainer.topAnchor.constraint(equalTo: view.topAnchor)
+        toTop?.isActive = true
+        belowHeader = contentContainer.topAnchor.constraint(equalTo: header.bottomAnchor)
         aboveBar = contentContainer.bottomAnchor.constraint(equalTo: pathBarSeparator.topAnchor)
         toBottom = contentContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         showsPathBar = !StrataDefaults.hidesPathBar
@@ -373,35 +377,36 @@ final class BrowserContentViewController: NSViewController {
 
     /// Something happened here that ought to make this the window's active pane.
     var onActivate: (() -> Void)?
+    /// The pane's own close button.
+    var onClose: (() -> Void)?
 
     enum Standing { case alone, active, inactive }
 
-    /// With two panes, each says which account it's in, and the active one's path bar is
-    /// tinted: the title bar can only speak for one of them.
+    /// With two panes, each has a header saying which account it's in, tinted on the active
+    /// one: the title bar can only speak for one of them.
     var standing = Standing.alone {
         didSet {
             guard standing != oldValue else { return }
-            barBackground.fillColor = standing == .active ? .controlAccentColor.withAlphaComponent(0.18) : .clear
+            header.isHidden = standing == .alone
+            header.isActive = standing == .active
+            // One off before the other on, so they never disagree.
+            (standing == .alone ? belowHeader : toTop)?.isActive = false
+            (standing == .alone ? toTop : belowHeader)?.isActive = true
             pathBar.alphaValue = standing == .inactive ? 0.6 : 1
             view.setAccessibilityElement(standing != .alone)
             view.setAccessibilityRole(.group)
             view.setAccessibilityLabel(standing == .active ? String(localized: "Active pane") : String(localized: "Other pane"))
-            updatePathBar(for: location)
         }
     }
-    private let barBackground = NSBox()
-    /// Drawn into a square, which is the shape the path control stretches icons to.
-    private let accountPathIcon: NSImage = {
-        let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { square in
-            guard let cloud = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil) else { return false }
-            let scale = square.width / max(cloud.size.width, cloud.size.height)
-            let size = NSSize(width: cloud.size.width * scale, height: cloud.size.height * scale)
-            cloud.draw(in: NSRect(x: (square.width - size.width) / 2, y: (square.height - size.height) / 2, width: size.width, height: size.height))
-            return true
-        }
-        icon.isTemplate = true
-        return icon
-    }()
+    let header = PaneHeaderView()
+    private var toTop: NSLayoutConstraint?
+    private var belowHeader: NSLayoutConstraint?
+
+    /// For a pane that has just changed width.
+    func fitWidth() {
+        list.fitColumns()
+        columns.revealCurrentColumn()
+    }
 
     /// Puts the keyboard here, without selecting anything.
     func focus() {
@@ -416,7 +421,6 @@ final class BrowserContentViewController: NSViewController {
     var showsPathBar = true {
         didSet {
             pathBar.isHidden = !showsPathBar
-            barBackground.isHidden = !showsPathBar
             pathBarSeparator.isHidden = !showsPathBar
             statusLabel.isHidden = !showsPathBar
             // One off before the other on, so they never disagree.
@@ -458,12 +462,6 @@ final class BrowserContentViewController: NSViewController {
             return
         }
         var items: [NSPathControlItem] = []
-        if standing != .alone, let provider {
-            let account = NSPathControlItem()
-            account.title = provider.account.name
-            account.image = accountPathIcon
-            items.append(account)
-        }
         let root = NSPathControlItem()
         root.title = location.container
         root.image = folderPathIcon
@@ -487,9 +485,9 @@ final class BrowserContentViewController: NSViewController {
         self.location = BrowserLocation(container: location.container, prefix: newPrefix)
     }
 
-    /// 0 for the container, or for the account before it, then 1 for the first folder in it.
+    /// 0 for the container, then 1 for the first folder in it.
     private func depth(of item: NSPathControlItem) -> Int? {
-        pathBar.pathItems.firstIndex(of: item).map { max(0, $0 - (standing == .alone ? 0 : 1)) }
+        pathBar.pathItems.firstIndex(of: item)
     }
 
     /// Copy the full path (container/prefix…) up to the right-clicked segment, or the

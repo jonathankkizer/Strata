@@ -5,16 +5,19 @@ import AppKit
 @MainActor
 final class TransferRowView: NSView {
 
+    /// What the list's own title and buttons line up with.
+    static let margin: CGFloat = 14
+
     var onAction: (() -> Void)?
 
-    private let icon = NSImageView()
-    private let nameField = NSTextField(labelWithString: "")
+    let icon = NSImageView()
+    let nameField = NSTextField(labelWithString: "")
     private let badgeBox = NSView()
     private let badgeLabel = NSTextField(labelWithString: "")
     private let destinationField = NSTextField(labelWithString: "")
     private let progressBar = NSProgressIndicator()
     private let statusField = NSTextField(labelWithString: "")
-    private let actionButton = NSButton()
+    let actionButton = NSButton()
 
     private let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -68,6 +71,7 @@ final class TransferRowView: NSView {
         destinationField.font = .systemFont(ofSize: 10)
         destinationField.textColor = .secondaryLabelColor
         destinationField.lineBreakMode = .byTruncatingHead
+        destinationField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         progressBar.style = .bar
         progressBar.isIndeterminate = false
@@ -78,11 +82,12 @@ final class TransferRowView: NSView {
 
         statusField.font = .systemFont(ofSize: 10)
         statusField.textColor = .secondaryLabelColor
+        statusField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let textStack = NSStackView(views: [titleRow, destinationField, progressBar, statusField])
         textStack.orientation = .vertical
         textStack.alignment = .leading
-        textStack.spacing = 3
+        textStack.spacing = 2
         textStack.translatesAutoresizingMaskIntoConstraints = false
         progressBar.widthAnchor.constraint(equalTo: textStack.widthAnchor).isActive = true
 
@@ -93,18 +98,27 @@ final class TransferRowView: NSView {
         actionButton.translatesAutoresizingMaskIntoConstraints = false
         actionButton.setContentHuggingPriority(.required, for: .horizontal)
 
-        let outer = NSStackView(views: [icon, textStack, actionButton])
-        outer.orientation = .horizontal
-        outer.alignment = .centerY
-        outer.spacing = 10
-        outer.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 10)
-        outer.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(outer)
+        // Fixed places for the icon and the button, and the text gets exactly what's between:
+        // sized to its text, each row put them somewhere different, and a long name pushed
+        // the icon out altogether.
+        for view in [icon, textStack, actionButton] { addSubview(view) }
         NSLayoutConstraint.activate([
-            outer.leadingAnchor.constraint(equalTo: leadingAnchor),
-            outer.trailingAnchor.constraint(equalTo: trailingAnchor),
-            outer.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.margin),
+            icon.widthAnchor.constraint(equalToConstant: 20),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textStack.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            textStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            textStack.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -10),
+            actionButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.margin),
+            actionButton.widthAnchor.constraint(equalToConstant: 20),
+            actionButton.heightAnchor.constraint(equalToConstant: 20),
+            actionButton.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        for field in [titleRow, destinationField, statusField] {
+            field.widthAnchor.constraint(lessThanOrEqualTo: textStack.widthAnchor).isActive = true
+        }
+        // The finished tick is a disabled button, which would otherwise be drawn faded.
+        (actionButton.cell as? NSButtonCell)?.imageDimsWhenDisabled = false
         setAccessibilityRole(.group)
     }
 
@@ -152,7 +166,7 @@ final class TransferRowView: NSView {
         case .completed:
             progressBar.isHidden = true
             statusField.stringValue = String(localized: "Completed · \(byteFormatter.string(fromByteCount: item.byteCount))")
-            statusField.textColor = .systemGreen
+            statusField.textColor = .secondaryLabelColor
             if item.canRevealInFinder {
                 configureAction(symbol: "magnifyingglass.circle", tint: .controlAccentColor, enabled: true, tooltip: String(localized: "Show in Finder"))
             } else {

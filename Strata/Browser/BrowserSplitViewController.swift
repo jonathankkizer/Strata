@@ -1060,6 +1060,9 @@ extension BrowserSplitViewController {
         content.onActivate = { [weak self, weak pane] in
             if let self, let pane { self.activate(pane) }
         }
+        content.onClose = { [weak self, weak pane] in
+            if let self, let pane { self.close(pane) }
+        }
         content.onSelectionChange = { [weak self, weak pane] objects in
             guard let self, let pane, pane === self.activePane else { return }
             self.inspector.present(objects: objects, provider: pane.provider, containerName: pane.containerName)
@@ -1141,26 +1144,36 @@ extension BrowserSplitViewController {
     /// Opens a second pane where the first one is, or closes whichever isn't active.
     @objc func toggleSecondPane(_ sender: Any?) {
         if let other = otherPane {
-            other.cancelPendingWork()
-            panes = [activePane]
-            panesController.show([content])
-        } else {
-            let first = activePane
-            let second = addPane()
-            second.content.mode = first.content.mode
-            second.account = first.account
-            second.provider = first.provider
-            second.containers = first.containers
-            if let provider = first.provider { second.content.reset(for: provider) }
-            if let location = first.content.location {
-                second.containerName = location.container
-                second.content.location = location
-            }
-            // The new one's empty of selection and ready to go somewhere else.
-            activePane = second
-            second.content.focus()
+            close(other)
+            return
         }
-        splitViewItems[1].minimumThickness = panes.count > 1 ? PanesViewController.minimumPaneWidth * 2 + 1 : Self.onePaneWidth
+        let first = activePane
+        let second = addPane()
+        second.content.mode = first.content.mode
+        second.account = first.account
+        second.provider = first.provider
+        second.containers = first.containers
+        if let provider = first.provider { second.content.reset(for: provider) }
+        if let location = first.content.location {
+            second.containerName = location.container
+            second.content.location = location
+        }
+        // The new one's empty of selection and ready to go somewhere else.
+        activePane = second
+        second.content.focus()
+        splitViewItems[1].minimumThickness = PanesViewController.minimumPaneWidth * 2 + 1
+        showActivePane()
+        (NSApp.delegate as? AppDelegate)?.scheduleSessionSave()
+    }
+
+    /// Closes one of two panes, leaving the other the whole width and the keyboard.
+    func close(_ pane: BrowserPane) {
+        guard panes.count > 1, let remaining = panes.first(where: { $0 !== pane }) else { return }
+        activate(remaining)
+        pane.cancelPendingWork()
+        panes = [remaining]
+        panesController.show([remaining.content])
+        splitViewItems[1].minimumThickness = Self.onePaneWidth
         showActivePane()
         (NSApp.delegate as? AppDelegate)?.scheduleSessionSave()
     }

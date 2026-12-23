@@ -74,6 +74,7 @@ final class TransfersViewController: NSViewController {
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -90,10 +91,10 @@ final class TransfersViewController: NSViewController {
         view.addSubview(emptyLabel)
 
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: TransferRowView.margin),
             title.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
 
-            clearButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            clearButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -TransferRowView.margin),
             clearButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
 
             cancelAllButton.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -6),

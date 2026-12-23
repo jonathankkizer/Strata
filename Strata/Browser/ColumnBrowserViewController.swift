@@ -1239,6 +1239,23 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         outerScrollView.contentView.scrollToVisible(frame)
     }
 
+    /// Brings the current folder's contents into view, keeping some of the column they were
+    /// opened from beside them when there isn't room for both.
+    func revealCurrentColumn() {
+        guard let last = columns.indices.last else { return }
+        let open = columns[last].location == location && last > 0 ? last : nil
+        let index = open ?? focusedColumnIndex ?? last
+        stackView.layoutSubtreeIfNeeded()
+        let clip = outerScrollView.contentView
+        let frame = columns[index].containerView.frame
+        guard clip.bounds.width > 0 else { return }
+        var x = clip.bounds.minX
+        if frame.maxX > x + clip.bounds.width { x = frame.maxX - clip.bounds.width }
+        x = min(x, max(0, frame.minX - (open == nil ? 0 : 60)))
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        outerScrollView.reflectScrolledClipView(clip)
+    }
+
     // MARK: - Async loading
 
     /// Load `col`, then sequentially auto-expand the remaining `segments`.
@@ -1418,6 +1435,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
             // while the strip was scrolled to the far right, so the first arrow key
             // moved a highlight the user could not see.
             focusColumn(at: index)
+            revealCurrentColumn()
         } else {
             scrollToRevealLastColumn()
         }
