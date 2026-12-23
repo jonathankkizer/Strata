@@ -280,13 +280,7 @@ final class ConnectAccountViewController: NSViewController {
         listStack.addArrangedSubview(searchField)
         listStack.addArrangedSubview(tableScrollView)
 
-        // A vertical stack centres its views at whatever width they ask for, and a scroll
-        // view asks for none.
-        NSLayoutConstraint.activate([
-            tableScrollView.heightAnchor.constraint(equalToConstant: 220),
-            searchField.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -40),
-            tableScrollView.widthAnchor.constraint(equalTo: listStack.widthAnchor, constant: -40),
-        ])
+        tableScrollView.heightAnchor.constraint(equalToConstant: 220).isActive = true
     }
 
     private func buildFallbackState() {

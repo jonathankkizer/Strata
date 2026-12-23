@@ -138,7 +138,7 @@ struct FavoriteMigrationTests {
     }
 }
 
-/// `.serialized` is load-bearing: `StrataDefaults` reads `.standard`, so every test
+/// `.serialized` is load-bearing: `StrataDefaults` reads `UserDefaults.strata`, so every test
 /// here manipulates the *same* two keys. Swift Testing runs tests within a suite in
 /// parallel by default, which would let them interleave on shared state and pass or
 /// fail depending on timing.
@@ -146,11 +146,11 @@ struct FavoriteMigrationTests {
 @MainActor
 struct LastAccountMigrationTests {
 
-    /// `StrataDefaults` reads `.standard`, so these drive the migration through the
+    /// `StrataDefaults` reads `UserDefaults.strata`, so these drive the migration through the
     /// same keys it uses and clean up after themselves rather than leaving state
     /// behind in the real domain.
     private func withCleanKeys(_ body: () -> Void) {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.strata
         let legacy = defaults.object(forKey: "LastAccount")
         let current = defaults.object(forKey: "LastProviderAccount")
         defaults.removeObject(forKey: "LastAccount")
@@ -167,7 +167,7 @@ struct LastAccountMigrationTests {
     @Test("A pre-S3 bare account name reads back as Azure")
     func legacyKeyMigrates() {
         withCleanKeys {
-            UserDefaults.standard.set("dlssvhstorage", forKey: "LastAccount")
+            UserDefaults.strata.set("dlssvhstorage", forKey: "LastAccount")
             #expect(StrataDefaults.lastAccount == .azure("dlssvhstorage"))
         }
     }
@@ -175,7 +175,7 @@ struct LastAccountMigrationTests {
     @Test("An empty legacy value is no account, not an empty one")
     func emptyLegacyIsNil() {
         withCleanKeys {
-            UserDefaults.standard.set("", forKey: "LastAccount")
+            UserDefaults.strata.set("", forKey: "LastAccount")
             #expect(StrataDefaults.lastAccount == nil)
         }
     }
@@ -183,10 +183,10 @@ struct LastAccountMigrationTests {
     @Test("Writing supersedes the legacy value so it can't come back")
     func writeClearsLegacy() {
         withCleanKeys {
-            UserDefaults.standard.set("old-azure", forKey: "LastAccount")
+            UserDefaults.strata.set("old-azure", forKey: "LastAccount")
             StrataDefaults.lastAccount = .s3(profile: "default")
             #expect(StrataDefaults.lastAccount == .s3(profile: "default"))
-            #expect(UserDefaults.standard.string(forKey: "LastAccount") == nil)
+            #expect(UserDefaults.strata.string(forKey: "LastAccount") == nil)
         }
     }
 

@@ -16,7 +16,7 @@ struct UpdatePreferences {
 
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .strata) {
         self.defaults = defaults
     }
 

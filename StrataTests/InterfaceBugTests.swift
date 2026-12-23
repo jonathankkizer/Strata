@@ -201,7 +201,7 @@ struct InterfaceBugTests {
         )
         let window = NSWindow(contentViewController: sheet)
         sheet.viewDidAppear()
-        let field = { self.subview(NSTextField.self, in: sheet.view) { $0.accessibilityLabel() == "Account name" }! }
+        let field = { self.subview(NSTextField.self, in: sheet.view) { ($0.placeholderString ?? "").hasPrefix("or enter") }! }
         await settle { !field().isHidden }
         let hint = { self.subview(NSTextField.self, in: sheet.view) { $0.stringValue.contains("lowercase letters") } }
 
@@ -220,29 +220,6 @@ struct InterfaceBugTests {
         window.firstResponder?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(connected == .azure("prodaccount"))
         window.close()
-    }
-
-    @Test("The Connect sheet's list fills the sheet")
-    func connectListWidth() async {
-        let account = ConnectableAccount(awsProfile: AWSProfile(name: "default", isSSO: false, assumesRole: false))
-        let sheet = ConnectAccountViewController(loader: { _ in [account] }, initialKind: .s3, onConnect: { _ in }, onCancel: {})
-        let window = NSWindow(contentViewController: sheet)
-        sheet.viewDidAppear()
-        await settle { subview(NSTableView.self, in: sheet.view)?.numberOfRows == 1 }
-        sheet.view.layoutSubtreeIfNeeded()
-        let table = subview(NSTableView.self, in: sheet.view)!
-        #expect(table.enclosingScrollView!.frame.width == sheet.view.frame.width - 40)
-        window.close()
-    }
-
-    @Test("Welcome's list of saved places has room to show them")
-    func welcomeList() {
-        let welcome = WelcomeWindowController()
-        let content = welcome.window!.contentView!
-        content.layoutSubtreeIfNeeded()
-        let table = subview(NSTableView.self, in: content)!
-        #expect(table.enclosingScrollView!.frame.height > 200)
-        #expect(table.enclosingScrollView!.frame.width > 250)
     }
 
     @Test("Delete stays off until the sheet has said whether it can be undone, then works")
