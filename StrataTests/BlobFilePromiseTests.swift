@@ -90,14 +90,19 @@ struct BlobFilePromiseTests {
         #expect(typed.payload.fileName == "manifest.json")
     }
 
-    @Test("A folder has nothing to promise")
-    func folderHasNoPromise() {
+    @Test("A folder promises a folder, and says where it is for the sidebar")
+    func folderPromise() throws {
         let folder = BlobFilePromiseProvider.make(
             for: StorageObject(key: "raw/", isPrefix: true),
             in: container,
             provider: provider
         )
-        #expect(folder == nil)
+        #expect(folder.payload.fileName == "raw" && folder.fileType == "public.folder")
+        let board = pasteboard
+        board.clearContents()
+        #expect(board.writeObjects([folder]))
+        #expect(LocationDrag.read(from: board)?.prefix == "raw/")
+        #expect(ObjectDrag.read(from: board).map(\.key) == ["raw/"])
     }
 
     @Test("Writing to a pasteboard round-trips the text and URL")

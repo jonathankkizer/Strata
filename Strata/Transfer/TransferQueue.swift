@@ -13,6 +13,9 @@ final class TransferQueue {
 
     private(set) var transfers: [TransferItem] = []
     private let maxConcurrent = 2
+    /// Copies inside an account happen on the service, so more can go at once: renaming a
+    /// folder of a thousand objects two at a time would be mostly waiting for replies.
+    private let maxServerSide = 8
     private var progressPostScheduled = false
 
     init() {}
@@ -68,6 +71,12 @@ final class TransferQueue {
         enqueue(item)
     }
 
+    func enqueueCopy(_ copier: ObjectCopier, byteCount: Int64, contentType: String?, destination: String, onFinish: ((Error?) -> Void)? = nil) {
+        let item = TransferItem(copier: copier, byteCount: byteCount, contentType: contentType, destination: destination)
+        item.onFinish = onFinish
+        enqueue(item)
+    }
+
     /// Local paths that downloads still own but may not have written yet. Collision
     /// checks must treat these as taken: the file isn't on disk until the transfer
     /// finishes, so `fileExists` alone would let a second download of another
@@ -79,10 +88,10 @@ final class TransferQueue {
             .map { $0.localURL.standardizedFileURL.path })
     }
 
-    /// Keys that unfinished uploads are headed for, which nothing on the service shows yet.
+    /// Keys that unfinished uploads and copies are headed for, which nothing on the service shows yet.
     func claimedUploadKeys(in container: StorageContainer, account: ProviderAccount) -> Set<String> {
         Set(transfers.lazy
-            .filter { $0.direction == .upload && $0.isActive && $0.container.name == container.name && $0.provider.account == account }
+            .filter { $0.direction.writes && $0.isActive && $0.container.name == container.name && $0.provider.account == account }
             .map(\.key))
     }
 
@@ -155,7 +164,7 @@ final class TransferQueue {
     /// uploads keep costing money until aborted. Awaitable so quitting can wait
     /// (briefly) for it.
     func abandon(_ items: [TransferItem]) {
-        for item in items where item.direction == .upload && item.state != .completed {
+        for item in items where item.direction.writes && item.state != .completed {
             let (resume, key, container, provider) = (item.uploadResume, item.key, item.container, item.provider)
             pendingAbandons.append(Task { await provider.abandonUpload(resume, key: key, in: container) })
         }
@@ -163,7 +172,7 @@ final class TransferQueue {
 
     /// Whether quitting has anything to tidy up on the service.
     var hasUnfinishedUploads: Bool {
-        transfers.contains { $0.direction == .upload && $0.state != .completed }
+        transfers.contains { $0.direction.writes && $0.state != .completed }
     }
 
     /// For quitting: stops what's running (whose own cancellation aborts its
@@ -213,12 +222,13 @@ final class TransferQueue {
 
     // MARK: - Driving
 
-    private var runningCount: Int { transfers.filter { $0.state == .running }.count }
-
     private func startEligible() {
         guard !isBatching else { return }
-        while runningCount < maxConcurrent, let next = transfers.last(where: { $0.state == .queued }) {
-            start(next)
+        for serverSide in [false, true] {
+            let lane = transfers.filter { $0.isActive && $0.isServerSide == serverSide }
+            let free = (serverSide ? maxServerSide : maxConcurrent) - lane.count { $0.state == .running }
+            guard free > 0 else { continue }
+            for item in lane.reversed().lazy.filter({ $0.state == .queued }).prefix(free) { start(item) }
         }
     }
 
@@ -268,6 +278,16 @@ final class TransferQueue {
                     let claimed = (self?.claimedDownloadPaths ?? [])
                         .subtracting([item.localURL.standardizedFileURL.path])
                     item.landed(at: try landing.place(replacing: item.replacesExisting, avoiding: claimed))
+                case .copy:
+                    guard let copier = item.copier else { throw StorageProviderError.notImplemented }
+                    let original: ObjectMetadata
+                    if let copied = item.copiedOriginal {
+                        original = copied
+                    } else {
+                        original = try await copier.copy(upload: item.uploadResume, download: item.downloadResume, onProgress: progress)
+                        item.copiedOriginal = original
+                    }
+                    if copier.removesOriginal { try await copier.removeOriginal(original) }
                 }
                 item.bytesTransferred = item.byteCount
                 item.state = .completed

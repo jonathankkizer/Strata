@@ -19,7 +19,7 @@ enum UploadCollisions {
     /// about to create. A check that fails counts as "not there": someone allowed to
     /// write but not read can still upload, and the service refuses a real collision.
     static func existing(
-        among planned: [PlannedUpload],
+        among planned: [some PlannedWrite],
         in container: StorageContainer,
         provider: any StorageProvider,
         queued: Set<String> = []
@@ -61,27 +61,27 @@ enum UploadCollisions {
     /// Applies the user's answer. Two files in one batch bound for the same key (a
     /// `data.csv` from each of two folders) are always both kept, since the second
     /// would otherwise replace the first moments after it arrived.
-    static func resolve(
-        _ planned: [PlannedUpload],
+    static func resolve<Item: PlannedWrite>(
+        _ planned: [Item],
         existing: Set<String>,
         by resolution: Resolution,
         isTaken: @Sendable (String) async -> Bool
-    ) async -> [PlannedUpload] {
-        var result: [PlannedUpload] = []
+    ) async -> [Item] {
+        var result: [Item] = []
         var used = Set<String>()
         let plannedKeys = Set(planned.map(\.key))
         for var item in planned {
             let collides = existing.contains(item.key)
             if collides, resolution == .skip { continue }
             // Off unless this very key was asked about, renamed uploads included.
-            item.plan.replacesExisting = false
+            item.replacesExisting = false
             if used.contains(item.key) || (collides && resolution == .keepBoth) {
                 item.key = await freeKey(for: item.key) { candidate in
                     if used.contains(candidate) || plannedKeys.contains(candidate) { return true }
                     return await isTaken(candidate)
                 }
             } else if collides {   // and so `.replace`, the only answer left
-                item.plan.replacesExisting = true
+                item.replacesExisting = true
             }
             used.insert(item.key)
             result.append(item)

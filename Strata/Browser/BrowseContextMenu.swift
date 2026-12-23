@@ -34,11 +34,21 @@ final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
         add("Download", #selector(BrowserSplitViewController.downloadSelection(_:)))
         add("Download To\u{2026}", #selector(BrowserSplitViewController.downloadSelectionTo(_:)))
         menu.addItem(.separator())
+        add("New Folder\u{2026}", #selector(BrowserSplitViewController.newFolder(_:)))
+        add("Rename", #selector(BrowserSplitViewController.renameSelection(_:)))
+        menu.addItem(.separator())
         add("Delete\u{2026}", #selector(BrowserSplitViewController.deleteSelection(_:)))
         menu.addItem(.separator())
+        add("Copy", #selector(NSText.copy(_:)))
+        add("Paste", #selector(NSText.paste(_:)))
         add("Copy Name", #selector(BrowserSplitViewController.copySelectionName(_:)))
         add("Copy Path", #selector(BrowserSplitViewController.copySelectionPath(_:)))
         add("Copy URL", #selector(BrowserSplitViewController.copySelectionURL(_:)))
+        let links = NSMenu()
+        for (title, seconds) in BrowserSplitViewController.linkDurations {
+            add(title, #selector(BrowserSplitViewController.copyTemporaryLink(_:)), to: links).tag = seconds
+        }
+        menu.addItem(withTitle: "Copy Temporary Link", action: nil, keyEquivalent: "").submenu = links
         menu.addItem(.separator())
         add("Add to Sidebar", #selector(BrowserSplitViewController.addToSidebar(_:)))
         menu.addItem(.separator())
@@ -47,11 +57,13 @@ final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
         add("Show Inspector", #selector(BrowserSplitViewController.toggleObjectInspector(_:)))
     }
 
-    private func add(_ title: String, _ command: Selector) {
+    @discardableResult
+    private func add(_ title: String, _ command: Selector, to other: NSMenu? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = NSStringFromSelector(command)
-        menu.addItem(item)
+        (other ?? menu).addItem(item)
+        return item
     }
 
     private func command(of item: NSMenuItem) -> Selector? {

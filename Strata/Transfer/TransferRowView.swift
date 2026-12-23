@@ -113,10 +113,10 @@ final class TransferRowView: NSView {
         // Uploads read "to <remote folder>", downloads "to <local folder>".
         destinationField.stringValue = item.destination
         icon.image = NSImage(
-            systemSymbolName: item.direction == .upload ? "arrow.up.doc" : "arrow.down.doc",
-            accessibilityDescription: item.direction == .upload ? "Upload" : "Download"
+            systemSymbolName: item.direction == .upload ? "arrow.up.doc" : item.direction == .download ? "arrow.down.doc" : "doc.on.doc",
+            accessibilityDescription: item.direction.noun.capitalized
         )
-        // Only uploads emit a storage event, so only uploads carry the event badge.
+        // Reads emit no storage event, so downloads carry no badge.
         if let event = item.predictedEvent {
             badgeLabel.stringValue = event.eventName
             badgeLabel.setAccessibilityLabel("Event: \(event.eventName)")
@@ -166,7 +166,7 @@ final class TransferRowView: NSView {
             statusField.textColor = .systemRed
             configureAction(symbol: "arrow.clockwise.circle", tint: .controlAccentColor, enabled: true, tooltip: "Retry")
         }
-        let verb = item.direction == .upload ? "Upload" : "Download"
+        let verb = item.copier?.removesOriginal == true ? "Rename" : item.direction.noun.capitalized
         setAccessibilityLabel("\(verb), \(item.fileName), \(statusField.stringValue)")
     }
 
