@@ -15,7 +15,7 @@ final class TransferQueue {
     private let maxConcurrent = 2
     private var progressPostScheduled = false
 
-    private init() {}
+    init() {}
 
     // MARK: - Public API
 
@@ -42,11 +42,17 @@ final class TransferQueue {
     /// Enqueues a download of `object` to `destinationURL`. `onFinish` fires once the
     /// transfer reaches a terminal state — the drag-to-Finder file promise uses it to
     /// tell Finder the file has actually landed.
+    ///
+    /// `replacingExisting` is for a destination the user has agreed to overwrite, as a
+    /// save panel asks. Otherwise a file that turned up there since — the transfer may
+    /// have waited in the queue, or be a retry an hour later — is left alone and the
+    /// download takes the next free name.
     func enqueueDownload(
         object: StorageObject,
         container: StorageContainer,
         to destinationURL: URL,
         provider: any StorageProvider,
+        replacingExisting: Bool = false,
         onFinish: ((Error?) -> Void)? = nil
     ) {
         let item = TransferItem(
@@ -57,6 +63,7 @@ final class TransferQueue {
             contentType: object.contentType,
             provider: provider
         )
+        item.replacesExisting = replacingExisting
         item.onFinish = onFinish
         enqueue(item)
     }
@@ -72,6 +79,13 @@ final class TransferQueue {
             .map { $0.localURL.standardizedFileURL.path })
     }
 
+    /// Keys that unfinished uploads are headed for, which nothing on the service shows yet.
+    func claimedUploadKeys(in container: StorageContainer, account: ProviderAccount) -> Set<String> {
+        Set(transfers.lazy
+            .filter { $0.direction == .upload && $0.isActive && $0.container.name == container.name && $0.provider.account == account }
+            .map(\.key))
+    }
+
     private func enqueue(_ item: TransferItem) {
         transfers.insert(item, at: 0)   // newest on top
         postChange()
@@ -84,6 +98,9 @@ final class TransferQueue {
         item.task?.cancel()
         if item.state == .queued {
             item.state = .cancelled
+            // It never got as far as a task to report this, and a Finder drag waits on
+            // its file promise until told.
+            item.finish(CancellationError())
             postChange()
             startEligible()
         }
@@ -129,12 +146,13 @@ final class TransferQueue {
         abandon(transfers.filter { !$0.isActive })
         let waits = pendingAbandons + running.compactMap(\.task)
         pendingAbandons = []
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { for task in waits { await task.value } }
-            group.addTask { try? await Task.sleep(for: timeout) }
-            await group.next()
-            group.cancelAll()
-        }
+        // Not a task group: a group waits for all its children before returning, and
+        // waiting on another task can't be cancelled, so one stuck transfer would hold
+        // up quitting however short the timeout.
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        Task { for task in waits { await task.value }; signal.finish() }
+        Task { try? await Task.sleep(for: timeout); signal.finish() }
+        for await _ in finished {}
     }
 
     private var pendingAbandons: [Task<Void, Never>] = []
@@ -176,7 +194,7 @@ final class TransferQueue {
             // already know: a download response may omit Content-Length (-1), and the
             // staged upload path reports offsets against the whole file, not the block.
             let progress: @Sendable (Int64, Int64) -> Void = { sent, _ in
-                Task { @MainActor in TransferQueue.shared.updateProgress(id: id, sent: sent, total: total) }
+                Task { @MainActor in self?.updateProgress(id: id, sent: sent, total: total) }
             }
 
             var failure: Error?
@@ -194,13 +212,19 @@ final class TransferQueue {
                         onProgress: progress
                     )
                 case .download:
+                    let landing = try DownloadLanding(for: item.localURL)
+                    defer { landing.discard() }
                     try await item.provider.download(
                         fromKey: item.key,
                         in: item.container,
-                        to: item.localURL,
+                        to: landing.stagedURL,
                         resume: item.downloadResume,
                         onProgress: progress
                     )
+                    // The item's own path is its to use, not something to avoid.
+                    let claimed = (self?.claimedDownloadPaths ?? [])
+                        .subtracting([item.localURL.standardizedFileURL.path])
+                    item.landed(at: try landing.place(replacing: item.replacesExisting, avoiding: claimed))
                 }
                 item.bytesTransferred = item.byteCount
                 item.state = .completed
@@ -215,10 +239,7 @@ final class TransferQueue {
                 failure = error
             }
 
-            // Fire-once: a retry must not signal a waiting file promise twice.
-            let finish = item.onFinish
-            item.onFinish = nil
-            finish?(failure)
+            item.finish(failure)
 
             self?.postChange()
             self?.startEligible()

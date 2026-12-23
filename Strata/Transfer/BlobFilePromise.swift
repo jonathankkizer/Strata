@@ -157,6 +157,7 @@ final class BlobFilePromiseDelegate: NSObject, NSFilePromiseProviderDelegate, @u
                 container: payload.container,
                 to: url,
                 provider: payload.provider,
+                replacingExisting: true,
                 onFinish: { error in handler.value(error) }
             )
         }

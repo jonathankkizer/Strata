@@ -91,14 +91,11 @@ struct AzureBlobRESTClient: Sendable {
     let downloader: DownloadSession
     let retryPolicy: RetryPolicy
 
-    /// Backstop against a server that never stops returning a NextMarker.
-    private static let maxPages = 1000
-
     init(
         endpoint: AzureStorageEndpoint,
         tokenSource: any AzureTokenSource,
         apiVersion: String = "2021-12-02",
-        session: URLSession = .shared,
+        session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
         retryPolicy: RetryPolicy = .standard
     ) {
@@ -116,7 +113,6 @@ struct AzureBlobRESTClient: Sendable {
     func listAllContainers() async throws -> [StorageContainer] {
         var results: [StorageContainer] = []
         var marker: String?
-        var page = 0
         repeat {
             var query = [(name: "comp", value: "list")]
             if let marker { query.append((name: "marker", value: marker)) }
@@ -124,10 +120,16 @@ struct AzureBlobRESTClient: Sendable {
             let data = try await get(endpoint.url(query: query))
             let parsed = try ContainerListXMLParser().parse(data)
             results.append(contentsOf: parsed.containers)
-            marker = parsed.nextMarker
-            page += 1
-        } while marker != nil && page < Self.maxPages
+            marker = try Self.advance(from: marker, to: parsed.nextMarker)
+        } while marker != nil
         return results
+    }
+
+    /// The next page's marker. One that doesn't move would loop forever; stopping
+    /// quietly instead would pass off part of a container as all of it.
+    private static func advance(from marker: String?, to next: String?) throws -> String? {
+        if let next, next == marker { throw StorageProviderError.incompleteListing }
+        return next
     }
 
     // MARK: - List Blobs
@@ -143,7 +145,6 @@ struct AzureBlobRESTClient: Sendable {
     ) async throws -> [StorageObject] {
         var results: [StorageObject] = []
         var marker: String?
-        var page = 0
         repeat {
             var query = [
                 (name: "restype", value: "container"),
@@ -157,9 +158,8 @@ struct AzureBlobRESTClient: Sendable {
             let parsed = try BlobListXMLParser().parse(data)
             results.append(contentsOf: parsed.objects)
             await onPage?(parsed.objects)
-            marker = parsed.nextMarker
-            page += 1
-        } while marker != nil && page < Self.maxPages
+            marker = try Self.advance(from: marker, to: parsed.nextMarker)
+        } while marker != nil
         return results
     }
 
@@ -244,10 +244,11 @@ struct AzureBlobRESTClient: Sendable {
     // MARK: - Writes
 
     /// Single-shot upload from a file. Emits `PutBlob`.
-    func putBlob(container: String, key: String, fileURL: URL, contentType: String?, onProgress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
+    func putBlob(container: String, key: String, fileURL: URL, contentType: String?, replacesExisting: Bool = true, onProgress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
         let url = blobURL(container: container, blobKey: key)
         var headers = ["x-ms-blob-type": "BlockBlob"]
         if let contentType { headers["Content-Type"] = contentType }
+        if !replacesExisting { headers["If-None-Match"] = "*" }
         let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
         let delegate = onProgress.map { UploadProgressDelegate(baseOffset: 0, totalBytes: total, onProgress: $0) }
         _ = try await perform(method: "PUT", url: url, body: .file(fileURL), extraHeaders: headers, delegate: delegate)
@@ -267,6 +268,7 @@ struct AzureBlobRESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         blockSize: Int = 8 * 1024 * 1024,
+        replacesExisting: Bool = true,
         resume: UploadResumeState? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
@@ -274,11 +276,11 @@ struct AzureBlobRESTClient: Sendable {
         let size = max(1, blockSize)
         let resuming = state.prepare(for: fileURL, chunkSize: size)
         do {
-            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, state: state, onProgress: onProgress)
+            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
         } catch AzureBlobError.httpError(400, .some("InvalidBlockList"), _) where resuming {
             state.reset()
             state.prepare(for: fileURL, chunkSize: size)
-            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, state: state, onProgress: onProgress)
+            try await putBlocksAndCommit(container: container, key: key, fileURL: fileURL, contentType: contentType, blockSize: size, replacesExisting: replacesExisting, state: state, onProgress: onProgress)
         }
         state.reset()
     }
@@ -289,10 +291,12 @@ struct AzureBlobRESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         blockSize size: Int,
+        replacesExisting: Bool,
         state: UploadResumeState,
         onProgress: (@Sendable (Int64, Int64) -> Void)?
     ) async throws {
-        let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
+        let source = FileFingerprint(fileURL)
+        let total = source.map { Int64($0.size) } ?? 0
         let blockCount = Int((total + Int64(size) - 1) / Int64(size))
 
         let handle = try FileHandle(forReadingFrom: fileURL)
@@ -308,7 +312,11 @@ struct AzureBlobRESTClient: Sendable {
                 continue
             }
             try handle.seek(toOffset: UInt64(offset))
-            guard let chunk = try handle.read(upToCount: size), !chunk.isEmpty else { break }
+            let chunk = try handle.read(upToCount: size) ?? Data()
+            guard Int64(chunk.count) == min(Int64(size), total - offset) else {
+                state.reset()
+                throw StorageProviderError.sourceChanged
+            }
 
             // base64 can contain + / =, which the strict encoding escapes.
             let blockURL = endpoint.url(container: container, key: key, query: [
@@ -321,6 +329,12 @@ struct AzureBlobRESTClient: Sendable {
             _ = try await perform(method: "PUT", url: blockURL, body: .data(chunk), extraHeaders: [:], delegate: delegate)
             state.recordBlock(index)
         }
+        // Blocks read before and after an edit don't belong to any one version of the
+        // file, so check before making them a blob.
+        guard FileFingerprint(fileURL) == source else {
+            state.reset()
+            throw StorageProviderError.sourceChanged
+        }
         // An empty file still needs one commit with zero blocks.
 
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<BlockList>\n"
@@ -330,6 +344,7 @@ struct AzureBlobRESTClient: Sendable {
         let blockListURL = endpoint.url(container: container, key: key, query: [(name: "comp", value: "blocklist")])
         var headers = ["Content-Type": "application/xml"]
         if let contentType { headers["x-ms-blob-content-type"] = contentType }
+        if !replacesExisting { headers["If-None-Match"] = "*" }
         _ = try await perform(method: "PUT", url: blockListURL, body: .data(Data(xml.utf8)), extraHeaders: headers)
     }
 
@@ -473,6 +488,9 @@ struct AzureBlobRESTClient: Sendable {
             return StorageProviderError.unauthorized
         case (403, "AuthorizationFailure"):
             return StorageProviderError.networkRestricted(account: account)
+        case (409, "BlobAlreadyExists"), (412, "ConditionNotMet"):
+            // The only condition Strata sends is "unless something is there already".
+            return StorageProviderError.alreadyExists
         case (403, _):
             return StorageProviderError.dataPlaneForbidden(account: account)
         default:

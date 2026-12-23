@@ -437,6 +437,10 @@ final class ConnectAccountViewController: NSViewController {
     // MARK: - Filtering
 
     @objc private func searchChanged() {
+        // The table remembers a row number; what's highlighted, and so what Connect
+        // opens, has to stay the same account as the rows around it come and go.
+        let row = tableView.selectedRow
+        let selected = filteredAccounts.indices.contains(row) ? filteredAccounts[row].name : nil
         let query = searchField.stringValue.trimmingCharacters(in: .whitespaces)
         if query.isEmpty {
             filteredAccounts = allAccounts
@@ -447,6 +451,11 @@ final class ConnectAccountViewController: NSViewController {
             }
         }
         tableView.reloadData()
+        if let selected, let index = filteredAccounts.firstIndex(where: { $0.name == selected }) {
+            tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        } else {
+            tableView.deselectAll(nil)
+        }
         updateConnectEnabled()
     }
 

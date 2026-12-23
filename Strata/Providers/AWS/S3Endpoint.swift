@@ -25,7 +25,10 @@ struct S3Endpoint: Sendable, Hashable {
     var addressing: Addressing
 
     init(region: String, customHost: URL? = nil, addressing: Addressing? = nil) {
-        self.region = region
+        // It becomes part of the hostname, and a profile's region is whatever was typed
+        // into ~/.aws/config; `us-east-1 # prod` isn't a URL. S3 names the right region
+        // on the first request if this guess is wrong.
+        self.region = Self.isValidRegion(region) ? region : "us-east-1"
         self.customHost = customHost
         // A custom host almost always means path-style; AWS defaults to virtual-hosted.
         self.addressing = addressing ?? (customHost == nil ? .virtualHosted : .path)
@@ -41,7 +44,7 @@ struct S3Endpoint: Sendable, Hashable {
         guard bucket == bucket.lowercased() else { return false }
         guard let first = bucket.first, let last = bucket.last,
               first.isLetter || first.isNumber, last.isLetter || last.isNumber else { return false }
-        return bucket.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" }
+        return bucket.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }
     }
 
     /// Whether a string is plausibly an AWS region. Regions are interpolated into

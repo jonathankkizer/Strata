@@ -3,9 +3,11 @@ import UniformTypeIdentifiers
 
 struct PlannedUpload: Sendable {
     let url: URL
-    let key: String
-    let plan: UploadPlan
+    var key: String
+    var plan: UploadPlan
     let contentType: String?
+    /// The key prefix of the dropped folder this came from; nil for a loose file.
+    var root: String?
 }
 
 /// Expands dropped or chosen URLs into per-file uploads. Regular files map
@@ -17,22 +19,27 @@ enum UploadPlanning {
         var results: [PlannedUpload] = []
 
         for url in urls {
-            let resourceValues = try? url.resourceValues(forKeys: [.isDirectoryKey])
+            // Facts about a symlink come from what it leads to, since that's what's sent;
+            // asked directly, it's a tiny file whose size is the length of a path. The
+            // name in the bucket is still the link's own.
+            let actual = url.resolvingSymlinksInPath()
+            let resourceValues = try? actual.resourceValues(forKeys: [.isDirectoryKey])
             let isDirectory = resourceValues?.isDirectory ?? false
 
             if isDirectory {
                 // Resolve symlinks on both ends before computing relative paths:
                 // enumerated URLs can come back resolved (e.g. /private/var) while
                 // the dropped URL isn't (/var), which would misalign the paths.
-                let basePath = url.resolvingSymlinksInPath().path + "/"
+                let basePath = actual.path + "/"
                 guard let enumerator = FileManager.default.enumerator(
-                    at: url,
+                    at: actual,
                     includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
                     options: [.skipsHiddenFiles]
                 ) else { continue }
 
                 for case let fileURL as URL in enumerator {
-                    guard let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]),
+                    // A link to a folder is skipped: inside the tree, its files are already here.
+                    guard let values = try? fileURL.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]),
                           values.isDirectory != true else { continue }
 
                     // The key comes from where the file sits in the tree, with only its
@@ -52,11 +59,12 @@ enum UploadPlanning {
                         url: fileURL,
                         key: key,
                         plan: UploadPlan(byteCount: size, target: target),
-                        contentType: contentType
+                        contentType: contentType,
+                        root: prefix + url.lastPathComponent + "/"
                     ))
                 }
             } else {
-                let fileValues = try? url.resourceValues(forKeys: [.fileSizeKey])
+                let fileValues = try? actual.resourceValues(forKeys: [.fileSizeKey])
                 let size = fileValues?.fileSize.map(Int64.init) ?? 0
                 let contentType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
                 results.append(PlannedUpload(

@@ -39,6 +39,11 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     /// A location to land on once the account's containers have loaded.
     private var pendingRestoreLocation: BrowserLocation?
     private var hasAttemptedReconnect = false
+    /// Counts connections, so an account that answers after the window has moved on to
+    /// another can't fill the sidebar with its own containers.
+    private var connectToken = 0
+    /// Replaceable in tests.
+    var makeProvider: (ProviderAccount) -> any StorageProvider = ProviderFactory.make(for:)
     /// A tab from the saved session, to reopen when this window first appears
     /// instead of the single "last account" reconnect.
     private var pendingSessionTab: BrowserSession.Tab?
@@ -163,8 +168,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         if let tab = pendingSessionTab {
             pendingSessionTab = nil
             setBrowseMode(BrowseMode(rawValue: tab.mode) ?? .list)
-            pendingRestoreLocation = tab.location
-            connect(account: tab.account)
+            connect(account: tab.account, restoring: tab.location)
         } else {
             reconnectToLastAccount()
         }
@@ -181,10 +185,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     /// the browse surface reports it the same way it would after any other failure.
     private func reconnectToLastAccount() {
         guard StrataDefaults.reconnectOnLaunch, let account = StrataDefaults.lastAccount else { return }
-        if restoresLastLocation, let location = StrataDefaults.lastLocation {
-            pendingRestoreLocation = location
-        }
-        connect(account: account)
+        connect(account: account, restoring: restoresLastLocation ? StrataDefaults.lastLocation : nil)
     }
 
     // MARK: - Actions
@@ -243,7 +244,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     }
 
     @objc func uploadFiles(_ sender: Any?) {
-        guard let window = view.window, provider != nil, let location = content.location else {
+        guard let window = view.window, let provider, let location = content.location else {
             NSSound.beep()
             return
         }
@@ -258,7 +259,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, !panel.urls.isEmpty else { return }
-            self?.startUpload(sources: panel.urls, to: location)
+            self?.startUpload(sources: panel.urls, to: location, provider: provider)
         }
     }
 
@@ -306,6 +307,9 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         case #selector(deleteSelection(_:)):
             // Folders count here, unlike Download — deleting a prefix is meaningful even
             // though downloading one is not yet.
+            // ⌘⌫ also means "delete to the start of the line". While text is being edited
+            // (the Find field, a favorite's name) it belongs to the text.
+            if let editor = view.window?.firstResponder as? NSText, editor.isEditable { return false }
             return provider != nil && !content.selection.isEmpty
         case #selector(toggleQuickLook(_:)):
             if let menuItem = item as? NSMenuItem {
@@ -340,26 +344,79 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Upload
 
+    /// Everything here sticks to the account and folder the upload was started for:
+    /// checking the destination and asking questions takes time, and the window may be
+    /// showing another account by the end of it.
     private func startUpload(sources urls: [URL], to location: BrowserLocation) {
         guard let provider else { NSSound.beep(); return }
+        startUpload(sources: urls, to: location, provider: provider)
+    }
+
+    private func startUpload(sources urls: [URL], to location: BrowserLocation, provider: any StorageProvider) {
         Task { @MainActor in
             let prefix = location.prefix
-            // Resolved here, on the main actor, so the detached expansion captures a
-            // plain value rather than reaching back for the provider.
             let target = UploadTarget.default(for: provider.kind)
             let planned = await Task.detached(priority: .userInitiated) {
                 UploadPlanning.expand(urls: urls, prefix: prefix, target: target)
             }.value
             guard !planned.isEmpty else { NSSound.beep(); return }
+
+            let container = StorageContainer(name: location.container)
+            let queued = TransferQueue.shared.claimedUploadKeys(in: container, account: provider.account)
+            let existing = await UploadCollisions.existing(among: planned, in: container, provider: provider, queued: queued)
+            var resolution = UploadCollisions.Resolution.skip
+            if !existing.isEmpty {
+                guard let answer = await self.askAboutCollisions(existing, among: planned, in: location) else { return }
+                resolution = answer
+            }
+            let resolved = await UploadCollisions.resolve(planned, existing: existing, by: resolution) { key in
+                if queued.contains(key) { return true }
+                return (try? await provider.objectExists(key, in: container)) ?? false
+            }
+            guard !resolved.isEmpty else { return }
             if StrataDefaults.askBeforeUploading {
-                self.confirmUpload(planned, to: location)
+                self.confirmUpload(resolved, to: location, provider: provider)
             } else {
-                self.performUploads(planned, location: location)
+                self.performUploads(resolved, location: location, provider: provider)
             }
         }
     }
 
-    private func confirmUpload(_ planned: [PlannedUpload], to location: BrowserLocation) {
+    /// The Finder's question, asked once for the whole batch. Nil means don't upload.
+    /// Keep Both is the default because it's the answer that destroys nothing.
+    private func askAboutCollisions(
+        _ existing: Set<String>,
+        among planned: [PlannedUpload],
+        in location: BrowserLocation
+    ) async -> UploadCollisions.Resolution? {
+        guard let window = view.window else { return nil }
+        let folder = location.segments.last ?? location.container
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if existing.count == 1, let key = existing.first {
+            alert.messageText = "\u{201C}\(lastComponent(key))\u{201D} already exists in \u{201C}\(folder)\u{201D}."
+            alert.informativeText = "Do you want to replace it with the one you\u{2019}re uploading?"
+        } else {
+            alert.messageText = "\(existing.count) of these \(planned.count) items already exist in \u{201C}\(folder)\u{201D}."
+            let names = existing.sorted().prefix(5).map { "\u{2022} " + String($0.dropFirst(location.prefix.count)) }
+            let more = existing.count > names.count ? "\n\u{2026}and \(existing.count - names.count) more" : ""
+            alert.informativeText = "Do you want to replace them with the ones you\u{2019}re uploading?\n\n" + names.joined(separator: "\n") + more
+        }
+        var answers: [UploadCollisions.Resolution?] = [.keepBoth, .replace]
+        alert.addButton(withTitle: "Keep Both")
+        alert.addButton(withTitle: "Replace").hasDestructiveAction = true
+        if planned.count > existing.count {
+            alert.addButton(withTitle: "Skip")
+            answers.append(.skip)
+        }
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        answers.append(nil)
+        let response = await alert.beginSheetModal(for: window)
+        let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return answers.indices.contains(index) ? answers[index] : nil
+    }
+
+    private func confirmUpload(_ planned: [PlannedUpload], to location: BrowserLocation, provider: any StorageProvider) {
         guard let window = view.window else { return }
 
         // The differentiator, surfaced at the moment of action: show exactly which
@@ -375,12 +432,11 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
-            self?.performUploads(planned, location: location)
+            self?.performUploads(planned, location: location, provider: provider)
         }
     }
 
-    private func performUploads(_ planned: [PlannedUpload], location: BrowserLocation) {
-        guard let provider else { return }
+    private func performUploads(_ planned: [PlannedUpload], location: BrowserLocation, provider: any StorageProvider) {
         let container = StorageContainer(name: location.container)
         let destination = location.prefix.isEmpty ? location.container : "\(location.container)/\(location.prefix)"
 
@@ -508,7 +564,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // NSSavePanel handles the overwrite confirmation itself.
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            TransferQueue.shared.enqueueDownload(object: object, container: container, to: url, provider: provider)
+            TransferQueue.shared.enqueueDownload(object: object, container: container, to: url, provider: provider, replacingExisting: true)
         }
     }
 
@@ -712,8 +768,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // account called "prod", and jumping to the wrong one would be worse than
         // reconnecting unnecessarily.
         guard favorite.account == account, provider != nil else {
-            pendingRestoreLocation = favorite.location
-            connect(account: favorite.account)
+            connect(account: favorite.account, restoring: favorite.location)
             return
         }
         // Deliberately not calling `sidebar.select`: the favorite row stays selected,
@@ -758,7 +813,16 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     // MARK: - Connect
 
-    func connect(account: ProviderAccount) {
+    /// Connects this window to `account`, landing on `location` once its containers are
+    /// in. Any earlier connection still being made is dropped.
+    func connect(account: ProviderAccount, restoring location: BrowserLocation? = nil) {
+        connectToken += 1
+        let token = connectToken
+        // Asked to open something before the window first appeared: that wins over the
+        // automatic reconnect, which would otherwise replace it moments later.
+        hasAttemptedReconnect = true
+        pendingSessionTab = nil
+        pendingRestoreLocation = location
         // The one gate every ingress funnels through — typed, favorited, dragged, or
         // restored. An Azure account name lands in host position of every request
         // URL, so a malformed one must never reach the endpoint (see
@@ -767,7 +831,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             content.showMessage("“\(account.name)” isn’t a valid storage account name.\n\nAccount names are 3–24 lowercase letters and numbers.")
             return
         }
-        let provider = ProviderFactory.make(for: account)
+        let provider = makeProvider(account)
         self.provider = provider
         content.provider = provider
         content.location = nil
@@ -783,6 +847,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         Task { @MainActor in
             do {
                 let containers = try await provider.listContainers()
+                guard token == self.connectToken else { return }
                 self.sidebar.setContainers(containers)
                 // Prefer the container the user was last in; the saved container may
                 // no longer exist, in which case fall back to the first.
@@ -798,6 +863,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                     self.content.showMessage("No \(account.kind.containerNoun)s in “\(account.name).”")
                 }
             } catch {
+                guard token == self.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
                 self.content.showMessage("Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)")
             }

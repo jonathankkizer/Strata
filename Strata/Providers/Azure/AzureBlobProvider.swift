@@ -20,7 +20,7 @@ final class AzureBlobProvider: StorageProvider {
         endpoint: AzureStorageEndpoint,
         tokenSource: any AzureTokenSource,
         apiVersion: String = AzureBlobProvider.minimumBearerAPIVersion,
-        session: URLSession = .shared
+        session: URLSession = .strataPrivate
     ) {
         self.displayName = displayName
         self.endpoint = endpoint
@@ -104,9 +104,9 @@ final class AzureBlobProvider: StorageProvider {
         // event matches what the UI showed the user before they confirmed.
         switch plan.azureCommitAPI {
         case .putBlockList:
-            try await client.putBlockList(container: container.name, key: key, fileURL: fileURL, contentType: contentType, resume: resumeState, onProgress: onProgress)
+            try await client.putBlockList(container: container.name, key: key, fileURL: fileURL, contentType: contentType, replacesExisting: plan.replacesExisting, resume: resumeState, onProgress: onProgress)
         default:
-            try await client.putBlob(container: container.name, key: key, fileURL: fileURL, contentType: contentType, onProgress: onProgress)
+            try await client.putBlob(container: container.name, key: key, fileURL: fileURL, contentType: contentType, replacesExisting: plan.replacesExisting, onProgress: onProgress)
         }
     }
 }

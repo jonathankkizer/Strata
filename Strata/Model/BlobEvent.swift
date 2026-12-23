@@ -79,6 +79,10 @@ struct UploadPlan: Sendable, Hashable {
     /// Azure: `Put Blob` vs `Put Block` × N + `Put Block List`. S3: `PutObject` vs
     /// `CreateMultipartUpload`/`UploadPart`/`CompleteMultipartUpload`.
     var singleShotThreshold: Int64
+    /// Whether an object already at the key may be overwritten. When false the write
+    /// carries `If-None-Match: *`, so the service itself refuses if there is one, even
+    /// one created since anybody looked.
+    var replacesExisting = true
 
     /// Azure's `Put Blob` accepts up to 5000 MiB; this is well under it and keeps
     /// single-shot memory/retry behaviour sane.

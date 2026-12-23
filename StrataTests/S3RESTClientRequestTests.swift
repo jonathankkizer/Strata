@@ -92,11 +92,13 @@ struct S3RESTClientRequestTests {
         #expect(secondQuery.contains { $0.name == "continuation-token" && $0.value == "PAGE2" })
     }
 
-    /// A truncated page with no token would otherwise loop forever.
-    @Test("Stops when a truncated page reports no token")
-    func stopsOnTruncatedWithoutToken() async throws {
-        let objects = try await makeClient().listAllObjects(bucket: "brokenpage-bucket", prefix: "")
-        #expect(objects.map(\.key) == ["only.txt"])
+    /// Looping forever is wrong, and so is ending early: a folder delete works from
+    /// this list, and would report success with objects left behind.
+    @Test("A truncated page with no token is an error, not a short listing")
+    func truncatedWithoutToken() async throws {
+        await #expect(throws: StorageProviderError.incompleteListing) {
+            _ = try await makeClient().listAllObjects(bucket: "brokenpage-bucket", prefix: "")
+        }
         #expect(S3RequestRecorder.shared.requests(for: "brokenpage-bucket").count == 1)
     }
 

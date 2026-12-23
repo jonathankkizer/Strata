@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let transferActivity = TransferActivityMonitor()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // First, while nothing has the cache open. Not from the test host, which shares
+        // the real app's folder.
+        if !UpdateCoordinator.isRunningTests { LegacyResponseCache.remove() }
         NSApp.mainMenu = MainMenu.build(target: self, favoritesMenuDelegate: favoritesMenuController)
         openInitialWindow()
         NSApp.activate()

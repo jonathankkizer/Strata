@@ -38,7 +38,7 @@ final class S3Provider: StorageProvider {
         region: String = "us-east-1",
         customHost: URL? = nil,
         credentialSource: (any AWSCredentialSource)? = nil,
-        session: URLSession = .shared
+        session: URLSession = .strataPrivate
     ) {
         self.displayName = profile
         self.baseEndpoint = S3Endpoint(region: region, customHost: customHost)
@@ -215,6 +215,7 @@ final class S3Provider: StorageProvider {
                     fileURL: fileURL,
                     contentType: contentType,
                     partSize: Int(plan.singleShotThreshold),
+                    replacesExisting: plan.replacesExisting,
                     resume: resumeState,
                     onProgress: onProgress
                 )
@@ -224,6 +225,7 @@ final class S3Provider: StorageProvider {
                     key: key,
                     fileURL: fileURL,
                     contentType: contentType,
+                    replacesExisting: plan.replacesExisting,
                     onProgress: onProgress
                 )
             }
