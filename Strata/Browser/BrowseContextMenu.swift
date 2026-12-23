@@ -1,0 +1,85 @@
+import AppKit
+
+/// The right-click menu both browse views share: the same commands as the menu bar, with
+/// the same names, checked by the same code.
+///
+/// Each item runs through here rather than going straight up the responder chain, because
+/// a right-click in Columns acts on the row clicked without selecting it. `whileActing`
+/// tells the view to report that row as the selection for exactly as long as the command
+/// takes to read it — a call with a beginning and an end. Working it out from when the menu
+/// closed would depend on whether AppKit sends the action before or after, and being wrong
+/// about that points Delete at something else.
+@MainActor
+final class BrowseContextMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
+
+    let menu = NSMenu()
+
+    /// Called as the menu opens, to work out what it's about.
+    private let prepare: () -> Void
+    /// Runs its argument with the view reporting what the menu is about as its selection.
+    private let whileActing: (() -> Void) -> Void
+    /// Where commands start looking for somebody to carry them out.
+    private weak var view: NSView?
+
+    init(for view: NSView, prepare: @escaping () -> Void, whileActing: @escaping (() -> Void) -> Void) {
+        self.view = view
+        self.prepare = prepare
+        self.whileActing = whileActing
+        super.init()
+        menu.delegate = self
+        // Quick Look and Download first, as the main thing to do with a file. Delete has a
+        // section to itself: it's the one that takes something away.
+        add("Open", #selector(BrowserSplitViewController.openSelection(_:)))
+        add("Quick Look", #selector(BrowserSplitViewController.toggleQuickLook(_:)))
+        add("Download", #selector(BrowserSplitViewController.downloadSelection(_:)))
+        add("Download To\u{2026}", #selector(BrowserSplitViewController.downloadSelectionTo(_:)))
+        menu.addItem(.separator())
+        add("Delete\u{2026}", #selector(BrowserSplitViewController.deleteSelection(_:)))
+        menu.addItem(.separator())
+        add("Copy Name", #selector(BrowserSplitViewController.copySelectionName(_:)))
+        add("Copy Path", #selector(BrowserSplitViewController.copySelectionPath(_:)))
+        add("Copy URL", #selector(BrowserSplitViewController.copySelectionURL(_:)))
+        menu.addItem(.separator())
+        add("Add to Sidebar", #selector(BrowserSplitViewController.addToSidebar(_:)))
+        menu.addItem(.separator())
+        menu.addItem(SortMenu.makeItem(shortcuts: false))
+        menu.addItem(.separator())
+        add("Show Inspector", #selector(BrowserSplitViewController.toggleObjectInspector(_:)))
+    }
+
+    private func add(_ title: String, _ command: Selector) {
+        let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = NSStringFromSelector(command)
+        menu.addItem(item)
+    }
+
+    private func command(of item: NSMenuItem) -> Selector? {
+        (item.representedObject as? String).map(NSSelectorFromString)
+    }
+
+    /// The first object up the responder chain from the view that knows the command. Starts
+    /// from the view rather than the first responder, which a right-click doesn't move.
+    private func handler(for command: Selector) -> NSResponder? {
+        var responder: NSResponder? = view
+        while let candidate = responder, !candidate.responds(to: command) { responder = candidate.nextResponder }
+        return responder
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { prepare() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let command = command(of: menuItem), let handler = handler(for: command) else { return false }
+        // Checked as the menu bar's own item, which may also rename it ("Hide Inspector").
+        let stand = NSMenuItem(title: menuItem.title, action: command, keyEquivalent: "")
+        var isValid = true
+        whileActing { isValid = (handler as? any NSUserInterfaceValidations)?.validateUserInterfaceItem(stand) ?? true }
+        menuItem.title = stand.title
+        return isValid
+    }
+
+    @objc func choose(_ sender: NSMenuItem) {
+        guard let command = command(of: sender), let handler = handler(for: command) else { return }
+        whileActing { NSApp.sendAction(command, to: handler, from: sender) }
+    }
+}

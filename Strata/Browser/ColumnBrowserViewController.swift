@@ -103,7 +103,7 @@ private final class ColumnDividerView: NSView {
 /// One column in the Miller columns browser: a fixed-width pane listing the
 /// folders and blobs at a single prefix.
 @MainActor
-private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation {
+private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 
     let location: BrowserLocation
     let containerView: NSView
@@ -121,6 +121,7 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     private(set) var allItems: [StorageObject] = []
     var loadToken = 0
     var loadTask: Task<Void, Never>?
+    var isLoading = false
 
     /// Only the column showing the current folder is ever filtered; the rest keep "".
     var filterText = "" {
@@ -280,42 +281,26 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         // Named for its folder: there can be half a dozen of these side by side.
         tableView.setAccessibilityLabel(location.segments.last ?? location.container)
 
-        let menu = NSMenu()
-        let quickLook = NSMenuItem(title: "Quick Look", action: #selector(BrowserSplitViewController.toggleQuickLook(_:)), keyEquivalent: "")
-        quickLook.target = nil   // routed via the responder chain
-        let download = NSMenuItem(title: "Download", action: #selector(BrowserSplitViewController.downloadSelection(_:)), keyEquivalent: "")
-        download.target = nil   // routed via the responder chain
-        let downloadTo = NSMenuItem(title: "Download To\u{2026}", action: #selector(BrowserSplitViewController.downloadSelectionTo(_:)), keyEquivalent: "")
-        downloadTo.target = nil
-        let copyName = NSMenuItem(title: "Copy Name", action: #selector(copyName(_:)), keyEquivalent: "")
-        copyName.target = self
-        let copyPath = NSMenuItem(title: "Copy Path", action: #selector(copyPath(_:)), keyEquivalent: "")
-        copyPath.target = self
-        let copyURL = NSMenuItem(title: "Copy URL", action: #selector(copyURL(_:)), keyEquivalent: "")
-        copyURL.target = self
-        let addToSidebar = NSMenuItem(title: "Add to Sidebar", action: #selector(BrowserSplitViewController.addToSidebar(_:)), keyEquivalent: "")
-        addToSidebar.target = nil   // routed via the responder chain
-        let delete = NSMenuItem(title: "Delete\u{2026}", action: #selector(BrowserSplitViewController.deleteSelection(_:)), keyEquivalent: "")
-        delete.target = nil   // routed via the responder chain
-        menu.addItem(quickLook)
-        menu.addItem(download)
-        menu.addItem(downloadTo)
-        menu.addItem(.separator())
-        menu.addItem(delete)
-        menu.addItem(.separator())
-        menu.addItem(addToSidebar)
-        menu.addItem(.separator())
-        menu.addItem(copyName)
-        menu.addItem(copyPath)
-        menu.addItem(copyURL)
-        menu.addItem(.separator())
-        menu.addItem(SortMenu.makeItem(shortcuts: false))
-        menu.addItem(.separator())
-        let inspector = NSMenuItem(title: "Show Inspector", action: #selector(BrowserSplitViewController.toggleObjectInspector(_:)), keyEquivalent: "")
-        inspector.target = nil   // routed via the responder chain
-        menu.addItem(inspector)
-        menu.delegate = self
-        tableView.menu = menu
+        tableView.spring.canOpen = { [weak self] row in
+            guard let self, row < self.items.count else { return false }
+            return self.items[row].isPrefix
+        }
+        tableView.spring.onOpen = { [weak self] row in
+            self?.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+
+        contextMenu = BrowseContextMenu(
+            for: tableView,
+            prepare: { [weak self] in
+                guard let self else { return }
+                self.menuTarget = self.objects(forMenuAt: self.tableView.clickedRow)
+            },
+            whileActing: { [weak self] body in
+                guard let self else { return body() }
+                self.whileActing?(self.menuTarget, body) ?? body()
+            }
+        )
+        tableView.menu = contextMenu?.menu
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
@@ -408,6 +393,12 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
     func hideOverlays() {
         spinner.stopAnimation(nil)
         emptyLabel.isHidden = true
+    }
+
+    /// Opens the right-click menu as if the row for `key`, or empty space, had been clicked.
+    func openMenu(forKey key: String?) -> BrowseContextMenu? {
+        menuTarget = objects(forMenuAt: key.flatMap { key in items.firstIndex { $0.key == key } } ?? -1)
+        return contextMenu
     }
 
     func deselectAll() {
@@ -511,44 +502,38 @@ private final class BrowseColumn: NSObject, NSTableViewDataSource, NSTableViewDe
         return makePromise?(item)
     }
 
-    // MARK: - NSMenuDelegate
+    // MARK: - Context menu
 
-    /// Follow Finder: right-clicking an unselected row selects it first, so the
-    /// menu — including the responder-chain Download commands — acts on what the
-    /// user actually clicked.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        let clicked = tableView.clickedRow
-        // Right-clicking inside a multiple selection acts on all of it, as in the Finder.
-        guard clicked >= 0, !tableView.selectedRowIndexes.contains(clicked) else { return }
-        tableView.selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
-    }
+    private(set) var contextMenu: BrowseContextMenu?
+    /// What the menu on screen is about.
+    private var menuTarget: [StorageObject] = []
+    /// Runs its second argument with the browser reporting the first as its selection.
+    var whileActing: (([StorageObject], () -> Void) -> Void)?
 
-    /// Copy URL needs a real blob; folders have no address of their own.
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action == #selector(copyURL(_:))
-            ? selectedObjects.contains { !$0.isPrefix }
-            : !selectedObjects.isEmpty
+    /// As in the Finder: all of the selection when the click was inside it, otherwise the
+    /// row clicked, which stays unselected — selecting a folder here is how you open one.
+    func objects(forMenuAt row: Int) -> [StorageObject] {
+        if tableView.selectedRowIndexes.contains(row) { return selectedObjects }
+        return items.indices.contains(row) ? [items[row]] : []
     }
 
     // MARK: - Copy Name / Copy Path (right-click, Finder parity)
 
-    // These act on the whole selection, as the list's do and as the rest of this menu
-    // does: `menuNeedsUpdate` has already made the clicked row part of it.
-
-    @objc func copyName(_ sender: Any?) {
-        copyToPasteboard(selectedObjects.map(displayName(for:)).joined(separator: "\n"))
+    func copyName(of objects: [StorageObject]) {
+        copyToPasteboard(objects.map(displayName(for:)).joined(separator: "\n"))
     }
 
-    @objc func copyPath(_ sender: Any?) {
-        copyToPasteboard(selectedObjects.map { object in
+    func copyPath(of objects: [StorageObject]) {
+        copyToPasteboard(objects.map { object in
             var key = object.key
             if key.hasSuffix("/") { key.removeLast() }
             return "\(location.container)/\(key)"
         }.joined(separator: "\n"))
     }
 
-    @objc func copyURL(_ sender: Any?) {
-        let urls = selectedObjects.filter { !$0.isPrefix }.compactMap { objectURL?($0)?.absoluteString }
+    /// Folders have no address of their own.
+    func copyURL(of objects: [StorageObject]) {
+        let urls = objects.filter { !$0.isPrefix }.compactMap { objectURL?($0)?.absoluteString }
         guard !urls.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -904,10 +889,12 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     /// matching the list surface. Acts on the focused column, so it opens what is
     /// highlighted rather than whatever sits deepest.
     func openSelection() {
-        guard let col = activeColumn, !col.selectedObjects.isEmpty else { return }
-        if col.selectedObject?.isPrefix == true {
+        guard let col = activeColumn, !selection.isEmpty else { return }
+        if let folder = selectedFolder {
+            // From the right-click menu, the folder may not be the one that's open.
+            if col.selectedObject?.key != folder.key { col.selectRow(for: folder.key) }
             enterChild(of: col)
-        } else if !col.selectedObjects.contains(where: \.isPrefix) {
+        } else if !selection.contains(where: \.isPrefix) {
             NSApp.sendAction(#selector(BrowserSplitViewController.downloadSelection(_:)), to: nil, from: self)
         }
     }
@@ -935,6 +922,10 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         col.onEnter = { [weak self, weak col] in
             guard let self, let col else { return }
             self.enterChild(of: col)
+        }
+        col.whileActing = { [weak self, weak col] objects, body in
+            guard let self, let col else { return }
+            self.act(on: objects, in: col, body)
         }
         col.onOpen = { [weak self] in self?.openSelection() }
         col.onSpace = { [weak self] in
@@ -1030,13 +1021,35 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
     /// not on a deeper column the user has navigated away from. Falls back to the
     /// deepest selection when focus is elsewhere entirely (a toolbar click, say).
     private var activeColumn: BrowseColumn? {
+        if let acting { return acting.column }
         if let index = focusedColumnIndex { return columns[index] }
         return columns.last(where: { !$0.selectedObjects.isEmpty })
     }
 
     /// Everything selected in the active column, folders included.
     var selection: [StorageObject] {
-        activeColumn?.selectedObjects ?? []
+        acting?.objects ?? activeColumn?.selectedObjects ?? []
+    }
+
+    /// Set only while a right-click menu's command runs: the column clicked in, and what the
+    /// menu was about. Selecting the row instead would have opened it.
+    private var acting: (column: BrowseColumn, objects: [StorageObject])?
+
+    private func act(on objects: [StorageObject], in column: BrowseColumn, _ body: () -> Void) {
+        let outer = acting
+        acting = (column, objects)
+        defer { acting = outer }
+        body()
+    }
+
+    /// The menu a right-click on `key` in column `index` brings up, and a way to choose from
+    /// it. For tests, which have no mouse.
+    func chooseFromMenu(_ title: String, for key: String?, inColumnAt index: Int) -> Bool {
+        let column = columns[index]
+        guard let menu = column.openMenu(forKey: key),
+              let item = menu.menu.items.first(where: { $0.title == title }), menu.validateMenuItem(item) else { return false }
+        menu.choose(item)
+        return true
     }
 
     /// The real blobs in the current selection.
@@ -1051,7 +1064,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
 
     /// A selected folder — what "Add to Sidebar" saves.
     var selectedFolder: StorageObject? {
-        guard let object = activeColumn?.selectedObject, object.isPrefix else { return nil }
+        guard selection.count == 1, let object = selection.first, object.isPrefix else { return nil }
         return object
     }
 
@@ -1065,9 +1078,9 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         activeColumn?.forwardKeyDown(event)
     }
 
-    func copyNames() { activeColumn?.copyName(nil) }
-    func copyPaths() { activeColumn?.copyPath(nil) }
-    func copyURLs() { activeColumn?.copyURL(nil) }
+    func copyNames() { activeColumn?.copyName(of: selection) }
+    func copyPaths() { activeColumn?.copyPath(of: selection) }
+    func copyURLs() { activeColumn?.copyURL(of: selection) }
 
     func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         item.action == #selector(copy(_:)) ? !selection.isEmpty : true
@@ -1205,25 +1218,32 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         let container = StorageContainer(name: col.location.container)
         let prefix = col.location.prefix
 
-        let sort = sort
+        col.isLoading = true
+        onCountChange?()
         col.loadTask = Task { @MainActor [weak self, weak col] in
-            let result: Result<[StorageObject], Error>
+            let result: Result<Void, Error>
             do {
-                let objects = try await provider.listObjects(in: container, prefix: prefix)
-                result = .success(await sort.sorting(objects))
+                // Shown page by page, as the list view does: a folder of a hundred thousand
+                // is usable from the first.
+                try await provider.listObjects(in: container, prefix: prefix) { [weak self, weak col] page in
+                    await MainActor.run {
+                        guard let self, let col, token == col.loadToken else { return }
+                        self.append(page, to: col)
+                    }
+                }
+                result = .success(())
             } catch {
                 result = .failure(error)
             }
 
             guard let self, let col, token == col.loadToken else { return }
+            col.isLoading = false
+            defer { self.onCountChange?() }
 
             switch result {
-            case .success(let objects):
-                // Sorted off the main thread; again here only if the sort changed since.
-                col.setItems(self.sort == sort ? objects : objects.sorted(by: self.sort.areInOrder))
-                col.reloadTable()
+            case .success:
                 col.hideOverlays()
-                if objects.isEmpty { col.showEmptyLabel("Empty") }
+                if col.allItems.isEmpty { col.showEmptyLabel("Empty") }
 
                 // Continue the auto-expand chain if segments remain.
                 if !segments.isEmpty {
@@ -1237,6 +1257,29 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
             }
         }
     }
+
+    /// Merges a page into a column still loading, leaving the selection alone.
+    private func append(_ page: [StorageObject], to col: BrowseColumn) {
+        guard !page.isEmpty else { return }
+        let selectedKeys = Set(col.selectedObjects.map(\.key))
+        isReselecting = true
+        defer { isReselecting = false }
+        col.setItems(sort.merging(page, into: col.allItems))
+        col.reloadTable()
+        col.hideOverlays()
+        if !selectedKeys.isEmpty { col.selectRows(forKeys: selectedKeys) }
+        onCountChange?()
+    }
+
+    /// Fired when the number of rows, or whether more are coming, changes.
+    var onCountChange: (() -> Void)?
+
+    /// The column for the folder in the path bar.
+    private var currentColumn: BrowseColumn? { columns.last { $0.location == location } }
+    var isShowingRows: Bool { currentColumn != nil }
+    var isLoading: Bool { currentColumn?.isLoading ?? false }
+    var itemCount: Int { currentColumn?.items.count ?? 0 }
+    var selectedCount: Int { currentColumn?.selectedObjects.count ?? 0 }
 
     /// `reload()` variant that preserves the previously selected row.
     private func loadColumnPreservingKey(_ col: BrowseColumn) {
@@ -1261,6 +1304,7 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
             }
 
             guard let self, let col, token == col.loadToken else { return }
+            defer { self.onCountChange?() }
 
             switch result {
             case .success(let objects):

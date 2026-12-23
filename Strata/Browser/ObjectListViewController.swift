@@ -28,6 +28,12 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     /// user header click in `sortDescriptorsDidChange`.
     private var isApplyingSort = false
 
+    /// Fired when the number of rows, or whether more are coming, changes.
+    var onCountChange: (() -> Void)?
+    private(set) var isLoading = false { didSet { onCountChange?() } }
+    var itemCount: Int { items.count }
+    var isShowingRows: Bool { !scrollView.isHidden && location != nil }
+
     var location: BrowserLocation? {
         didSet {
             guard location != oldValue else { return }
@@ -41,6 +47,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     }
 
     private let tableView = KeyNavTableView()
+    private(set) var contextMenu: BrowseContextMenu?
     private let scrollView = NSScrollView()
     private let spinner = NSProgressIndicator()
 
@@ -68,6 +75,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             // With nothing loaded yet, the loading or empty state already on screen is
             // right; a filter only changes the picture once there are rows.
             if !loaded.isEmpty { showFilteredOrEmptyState() }
+            onCountChange?()
         }
     }
 
@@ -193,48 +201,19 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
         tableView.setAccessibilityLabel("Objects")
 
-        // Context menu (autoenablesItems = false — we manage items explicitly).
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        // Download first: it is the primary verb for a blob, and Finder/Safari both
-        // put the acting-on-content command above the copy commands.
-        let quickLookItem = NSMenuItem(title: "Quick Look", action: #selector(BrowserSplitViewController.toggleQuickLook(_:)), keyEquivalent: "")
-        quickLookItem.target = nil   // routed via the responder chain
-        menu.addItem(quickLookItem)
-        let downloadItem = NSMenuItem(title: "Download", action: #selector(BrowserSplitViewController.downloadSelection(_:)), keyEquivalent: "")
-        downloadItem.target = nil   // routed via the responder chain
-        let downloadToItem = NSMenuItem(title: "Download To\u{2026}", action: #selector(BrowserSplitViewController.downloadSelectionTo(_:)), keyEquivalent: "")
-        downloadToItem.target = nil
-        menu.addItem(downloadItem)
-        menu.addItem(downloadToItem)
-        menu.addItem(.separator())
-        // Its own section, below the reads and above the copies: it is the one command
-        // here that changes what is in the account.
-        let deleteItem = NSMenuItem(title: "Delete\u{2026}", action: #selector(BrowserSplitViewController.deleteSelection(_:)), keyEquivalent: "")
-        deleteItem.target = nil   // routed via the responder chain
-        menu.addItem(deleteItem)
-        menu.addItem(.separator())
-        let copyNameItem = NSMenuItem(title: "Copy Name", action: #selector(copyName(_:)), keyEquivalent: "")
-        copyNameItem.target = self
-        let copyPathItem = NSMenuItem(title: "Copy Path", action: #selector(copyPath(_:)), keyEquivalent: "")
-        copyPathItem.target = self
-        let copyURLItem = NSMenuItem(title: "Copy URL", action: #selector(copyURL(_:)), keyEquivalent: "")
-        copyURLItem.target = self
-        menu.addItem(copyNameItem)
-        menu.addItem(copyPathItem)
-        menu.addItem(copyURLItem)
-        menu.addItem(.separator())
-        let addToSidebarItem = NSMenuItem(title: "Add to Sidebar", action: #selector(BrowserSplitViewController.addToSidebar(_:)), keyEquivalent: "")
-        addToSidebarItem.target = nil   // routed via the responder chain
-        menu.addItem(addToSidebarItem)
-        menu.addItem(.separator())
-        menu.addItem(SortMenu.makeItem(shortcuts: false))
-        menu.addItem(.separator())
-        let inspectorItem = NSMenuItem(title: "Show Inspector", action: #selector(BrowserSplitViewController.toggleObjectInspector(_:)), keyEquivalent: "")
-        inspectorItem.target = nil   // routed via responder chain
-        menu.addItem(inspectorItem)
-        tableView.menu = menu
+        contextMenu = BrowseContextMenu(
+            for: tableView,
+            prepare: { [weak self] in self?.selectForContextMenu() },
+            whileActing: { $0() }
+        )
+        tableView.menu = contextMenu?.menu
+        tableView.headerView?.menu = makeHeaderMenu()
+
+        tableView.spring.canOpen = { [weak self] row in
+            guard let self, row < self.items.count else { return false }
+            return self.items[row].isPrefix
+        }
+        tableView.spring.onOpen = { [weak self] row in self?.open(row: row) }
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
@@ -354,12 +333,14 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             items = []
             tableView.reloadData()
             reportSelection()
+            isLoading = false
             return
         }
         let token = loadToken
         let container = StorageContainer(name: location.container)
         let prefix = location.prefix
 
+        isLoading = true
         if location == shownLocation, !loaded.isEmpty {
             loadTask = Task { @MainActor [weak self] in
                 do {
@@ -412,6 +393,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     func cancelLoading() {
         loadTask?.cancel()
         loadToken += 1
+        isLoading = false
     }
 
     /// Moves the keyboard to the rows, with something selected; false when there are none.
@@ -431,10 +413,14 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         refreshVisibleItems()
         tableView.reloadData()
         selectRows(withKeys: selected)
+        onCountChange?()
     }
 
     private func finishLoading() {
-        defer { reportSelection() }
+        defer {
+            reportSelection()
+            isLoading = false
+        }
         spinner.stopAnimation(nil)
         showFilteredOrEmptyState()
         if let key = pendingSelectKey, let index = items.firstIndex(where: { $0.key == key }) {
@@ -511,6 +497,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     }
 
     private func present(_ error: Error) {
+        isLoading = false
         let kind = provider?.kind ?? .azureBlob
         showEmptyState(
             symbol: "exclamationmark.triangle",
@@ -892,45 +879,48 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     }
 }
 
-// MARK: - NSMenuDelegate
+// MARK: - Menus
 
 extension ObjectListViewController: NSMenuDelegate {
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        // Follow Finder: if the clicked row is outside the selection, select it alone.
+
+    /// Follow Finder: right-clicking a row outside the selection selects it alone, and
+    /// right-clicking empty space selects nothing, so the menu is always about what was
+    /// clicked.
+    private func selectForContextMenu() {
         let clicked = tableView.clickedRow
-        if clicked >= 0, !tableView.selectedRowIndexes.contains(clicked) {
+        if clicked < 0 {
+            tableView.deselectAll(nil)
+        } else if !tableView.selectedRowIndexes.contains(clicked) {
             tableView.selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
         }
+    }
 
-        // Determine whether there is anything to copy. Copy URL needs a real blob
-        // (folders have no shareable object URL).
-        let hasTarget = clicked >= 0 || tableView.selectedRow >= 0
-        let hasBlobTarget = selectedObjects().contains { !$0.isPrefix }
-        menu.items.forEach { item in
-            switch item.action {
-            case #selector(BrowserSplitViewController.addToSidebar(_:)):
-                // Only the coordinator knows what is already saved, so ask whichever
-                // responder actually handles the action. This menu manages its own
-                // enabled state, so AppKit won't do it for us.
-                let handler = NSApp.target(
-                    forAction: #selector(BrowserSplitViewController.addToSidebar(_:)), to: nil, from: item
-                ) as? any NSUserInterfaceValidations
-                item.isEnabled = handler?.validateUserInterfaceItem(item) ?? false
-            case #selector(copyName(_:)), #selector(copyPath(_:)),
-                 #selector(BrowserSplitViewController.deleteSelection(_:)):
-                // Delete goes with the path commands, not the blob ones: a folder is a
-                // legitimate thing to delete even though it has no URL to copy.
-                item.isEnabled = hasTarget
-            case #selector(copyURL(_:)),
-                 #selector(BrowserSplitViewController.toggleQuickLook(_:)),
-                 #selector(BrowserSplitViewController.downloadSelection(_:)),
-                 #selector(BrowserSplitViewController.downloadSelectionTo(_:)):
-                item.isEnabled = hasBlobTarget
-            default:
-                break
-            }
+    /// Right-click the column headings to choose which are shown. Name always is.
+    private func makeHeaderMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+        for column in tableView.tableColumns where column.identifier.rawValue != Column.name.rawValue {
+            let item = NSMenuItem(title: column.title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = column
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for item in menu.items {
+            item.state = (item.representedObject as? NSTableColumn)?.isHidden == true ? .off : .on
         }
     }
+
+    @objc private func toggleColumn(_ sender: NSMenuItem) {
+        guard let column = sender.representedObject as? NSTableColumn else { return }
+        column.isHidden.toggle()
+        tableView.sizeToFit()
+    }
+
+    var headerMenu: NSMenu? { tableView.headerView?.menu }
 }
 
 // MARK: - NSUserInterfaceValidations

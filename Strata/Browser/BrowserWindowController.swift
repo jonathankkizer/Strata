@@ -27,6 +27,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         static let connect = NSToolbarItem.Identifier("connect")
         static let refresh = NSToolbarItem.Identifier("refresh")
         static let upload = NSToolbarItem.Identifier("upload")
+        static let download = NSToolbarItem.Identifier("download")
+        static let delete = NSToolbarItem.Identifier("delete")
         static let viewMode = NSToolbarItem.Identifier("viewMode")
         static let inspector = NSToolbarItem.Identifier("inspector")
         static let transfers = NSToolbarItem.Identifier("transfers")
@@ -227,11 +229,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, .flexibleSpace, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector]
+        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.download, ToolbarID.refresh, .flexibleSpace, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.refresh, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector, .flexibleSpace, .space]
+        [.toggleSidebar, .sidebarTrackingSeparator, ToolbarID.history, ToolbarID.viewMode, ToolbarID.connect, ToolbarID.upload, ToolbarID.download, ToolbarID.delete, ToolbarID.refresh, ToolbarID.transfers, ToolbarID.search, ToolbarID.inspector, .flexibleSpace, .space]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
@@ -268,6 +270,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             return toolbarButton(
                 id: itemIdentifier,
                 label: "Connect",
+                toolTip: "Connect to a storage account",
                 symbol: "externaldrive.badge.plus",
                 action: #selector(BrowserSplitViewController.connectStorageAccount(_:))
             )
@@ -275,6 +278,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             return toolbarButton(
                 id: itemIdentifier,
                 label: "Refresh",
+                toolTip: "Check this folder for changes",
                 symbol: "arrow.clockwise",
                 action: #selector(BrowserSplitViewController.refreshListing(_:))
             )
@@ -282,13 +286,31 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             return toolbarButton(
                 id: itemIdentifier,
                 label: "Upload",
+                toolTip: "Upload files to this folder",
                 symbol: "arrow.up.doc",
                 action: #selector(BrowserSplitViewController.uploadFiles(_:))
+            )
+        case ToolbarID.download:
+            return toolbarButton(
+                id: itemIdentifier,
+                label: "Download",
+                toolTip: "Download the selected items",
+                symbol: "arrow.down.doc",
+                action: #selector(BrowserSplitViewController.downloadSelection(_:))
+            )
+        case ToolbarID.delete:
+            return toolbarButton(
+                id: itemIdentifier,
+                label: "Delete",
+                toolTip: "Delete the selected items",
+                symbol: "trash",
+                action: #selector(BrowserSplitViewController.deleteSelection(_:))
             )
         case ToolbarID.inspector:
             return toolbarButton(
                 id: itemIdentifier,
                 label: "Inspector",
+                toolTip: "Show or hide details about the selected items",
                 symbol: "sidebar.trailing",
                 action: #selector(BrowserSplitViewController.toggleObjectInspector(_:))
             )
@@ -312,7 +334,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         case ToolbarID.transfers:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             item.label = "Transfers"
-            item.toolTip = "Transfers"
+            item.toolTip = "Show uploads and downloads"
             item.view = flag ? transfersButton : TransfersToolbarButton(frame: transfersButton.frame)
             let menuItem = NSMenuItem(title: "Transfers", action: #selector(toggleTransfers(_:)), keyEquivalent: "")
             menuItem.target = self
@@ -323,10 +345,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
-    private func toolbarButton(id: NSToolbarItem.Identifier, label: String, symbol: String, action: Selector) -> NSToolbarItem {
+    private func toolbarButton(id: NSToolbarItem.Identifier, label: String, toolTip: String, symbol: String, action: Selector) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: id)
         item.label = label
-        item.toolTip = label
+        item.toolTip = toolTip
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         item.isBordered = true
         item.target = splitViewController

@@ -26,10 +26,26 @@ private final class SidebarFavoriteNode: NSObject {
     init(_ favorite: Favorite) { self.favorite = favorite }
 }
 
-/// An outline view that surfaces the one key the source list needs: Return to rename
-/// the selected favorite, as in the Finder's sidebar.
-final class SidebarOutlineView: NSOutlineView {
+/// An outline view that surfaces what the source list needs and `NSOutlineView` keeps to
+/// itself: Return to rename the selected favorite, and holding a drag over a row to open it.
+final class SidebarOutlineView: NSOutlineView, NSSpringLoadingDestination {
     var onReturn: (() -> Void)?
+
+    // MARK: Spring-loading
+
+    var spring = SpringLoadedRow()
+
+    func springLoadingEntered(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions {
+        spring.options(over: row(at: convert(draggingInfo.draggingLocation, from: nil)))
+    }
+    func springLoadingUpdated(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions {
+        springLoadingEntered(draggingInfo)
+    }
+    func springLoadingExited(_ draggingInfo: any NSDraggingInfo) { spring.leave() }
+    func springLoadingActivated(_ activated: Bool, draggingInfo: any NSDraggingInfo) {
+        if activated { spring.open() }
+    }
+    func springLoadingHighlightChanged(_ draggingInfo: any NSDraggingInfo) {}
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76, let onReturn {   // Return, Enter
@@ -49,6 +65,8 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     /// A saved place was chosen. The coordinator decides whether that means
     /// reconnecting to another account first.
     var onSelectFavorite: ((Favorite) -> Void)?
+    /// The row already selected was clicked again: go back to the top of that place.
+    var onReselect: ((BrowserLocation) -> Void)?
     /// Files were dropped onto a saved place or a container: upload them there.
     var onDropFiles: (([URL], BrowserLocation) -> Void)?
     /// The account currently connected, so dragged-in folders can be attributed and
@@ -82,7 +100,13 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         outlineView.focusRingType = .none
         outlineView.setAccessibilityLabel("Places")
         outlineView.onReturn = { [weak self] in self?.beginRenamingSelectedFavorite() }
-        outlineView.menu = makeContextMenu()
+        outlineView.menu = NSMenu()
+        outlineView.menu?.delegate = self
+        outlineView.target = self
+        outlineView.action = #selector(rowClicked(_:))
+        // Held over a place, a drag opens it, so files can be dropped further in.
+        outlineView.spring.canOpen = { [weak self] row in self?.uploadLocation(for: self?.outlineView.item(atRow: row)) != nil }
+        outlineView.spring.onOpen = { [weak self] row in self?.select(row: row) }
 
         // Accept places dragged in from the browse surfaces (and from the container
         // list), plus files dropped onto a saved place to upload there.
@@ -163,24 +187,68 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
     private func rebuildGroups() {
         favoritesGroup.children = FavoritesStore.shared.favorites.map(SidebarFavoriteNode.init)
 
-        // Preserve the selected container across a reload, so adding a favorite does
-        // not quietly move the user somewhere else.
-        let selectedContainer = (outlineView.item(atRow: outlineView.selectedRow) as? SidebarContainerNode)?.container
+        // Preserve the selected row across a reload, so adding, renaming or moving a
+        // favorite doesn't leave nothing highlighted.
+        let selected = outlineView.item(atRow: outlineView.selectedRow)
+        let selectedContainer = (selected as? SidebarContainerNode)?.container
+        let selectedFavorite = (selected as? SidebarFavoriteNode)?.favorite.id
 
         groups = favoritesGroup.children.isEmpty ? [containersGroup] : [favoritesGroup, containersGroup]
 
         suppressSelectionCallback = true
         outlineView.reloadData()
         groups.forEach { outlineView.expandItem($0) }
-        if let selectedContainer,
-           let node = containersGroup.children
-               .compactMap({ $0 as? SidebarContainerNode })
-               .first(where: { $0.container == selectedContainer }) {
-            let row = outlineView.row(forItem: node)
-            if row >= 0 { outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        let node = (containersGroup.children + favoritesGroup.children).first { node in
+            switch node {
+            case let node as SidebarContainerNode: return node.container == selectedContainer
+            case let node as SidebarFavoriteNode: return node.favorite.id == selectedFavorite
+            default: return false
+            }
         }
+        if let node { select(row: outlineView.row(forItem: node)) }
         suppressSelectionCallback = false
     }
+
+    private func select(row: Int) {
+        guard row >= 0 else { return }
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+
+    /// The place the selected row stands for. For tests; the outline view is private.
+    var selectedPlace: String? {
+        switch outlineView.item(atRow: outlineView.selectedRow) {
+        case let node as SidebarContainerNode: return node.container.name
+        case let node as SidebarFavoriteNode: return node.favorite.displayName
+        default: return nil
+        }
+    }
+
+    func select(favorite id: UUID) {
+        guard let node = favoritesGroup.children.first(where: { ($0 as? SidebarFavoriteNode)?.favorite.id == id }) else { return }
+        select(row: outlineView.row(forItem: node))
+    }
+
+    /// Set when a click changes the selection. That click sends the action as well, and
+    /// going there twice would load the folder twice.
+    private var clickChangedSelection = false
+
+    @objc private func rowClicked(_ sender: Any?) {
+        defer { clickChangedSelection = false }
+        guard outlineView.clickedRow >= 0, !clickChangedSelection else { return }
+        reselect(row: outlineView.clickedRow)
+    }
+
+    private func reselect(row: Int) {
+        let item = outlineView.item(atRow: row)
+        if let favorite = (item as? SidebarFavoriteNode)?.favorite, favorite.account != currentAccount {
+            onSelectFavorite?(favorite)
+        } else if let location = uploadLocation(for: item) {
+            onReselect?(location)
+        }
+    }
+
+    /// Clicks the selected row again, for tests.
+    func clickSelectedRow() { reselect(row: outlineView.selectedRow) }
 
     /// Selects a container programmatically (used to auto-select the first one on
     /// connect); fires `onSelectContainer`.
@@ -189,9 +257,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
             .compactMap({ $0 as? SidebarContainerNode })
             .first(where: { $0.container == container }) else { return }
         outlineView.expandItem(containersGroup)
-        let row = outlineView.row(forItem: node)
-        guard row >= 0 else { return }
-        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        select(row: outlineView.row(forItem: node))
     }
 
     // MARK: - NSOutlineViewDataSource
@@ -240,6 +306,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !suppressSelectionCallback else { return }
+        clickChangedSelection = [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(NSApp.currentEvent?.type)
         let row = outlineView.selectedRow
         guard row >= 0 else { return }
         switch outlineView.item(atRow: row) {
@@ -365,18 +432,46 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     // MARK: - Context menu
 
-    private func makeContextMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
+    /// Only the commands that apply to the row clicked. None at all for a heading or for
+    /// empty space, and then no menu appears.
+    private func menuItems(forRow row: Int) -> [NSMenuItem] {
+        let commands: [(String, Selector)]
+        switch outlineView.item(atRow: row) {
+        case is SidebarFavoriteNode:
+            commands = [("Rename", #selector(renameClickedFavorite(_:))), ("Remove from Sidebar", #selector(removeClickedFavorite(_:)))]
+        case let node as SidebarContainerNode:
+            guard let place = place(for: node), !FavoritesStore.shared.contains(account: place.account, location: place.location) else { return [] }
+            commands = [("Add to Sidebar", #selector(addClickedContainer(_:)))]
+        default:
+            return []
+        }
+        return commands.map { title, action in
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            return item
+        }
+    }
 
-        let rename = NSMenuItem(title: "Rename", action: #selector(renameClickedFavorite(_:)), keyEquivalent: "")
-        rename.target = self
-        let remove = NSMenuItem(title: "Remove from Sidebar", action: #selector(removeClickedFavorite(_:)), keyEquivalent: "")
-        remove.target = self
-        menu.addItem(rename)
-        menu.addItem(remove)
-        return menu
+    /// What the menu for a container or favorite offers, by name. For tests.
+    func menuTitles(forPlace name: String) -> [String] {
+        let row = (0..<outlineView.numberOfRows).first {
+            switch outlineView.item(atRow: $0) {
+            case let node as SidebarContainerNode: return node.container.name == name
+            case let node as SidebarFavoriteNode: return node.favorite.displayName == name
+            default: return false
+            }
+        }
+        return row.map { menuItems(forRow: $0).map(\.title) } ?? []
+    }
+
+    private func place(for node: SidebarContainerNode) -> (account: ProviderAccount, location: BrowserLocation)? {
+        currentAccount.map { ($0, BrowserLocation(container: node.container.name, prefix: "")) }
+    }
+
+    /// Saves the whole container as a favorite, as dragging it up there does.
+    @objc private func addClickedContainer(_ sender: Any?) {
+        guard let node = outlineView.item(atRow: outlineView.clickedRow) as? SidebarContainerNode, let place = place(for: node) else { return }
+        FavoritesStore.shared.perform(.add(Favorite(account: place.account, location: place.location), at: nil), undo: view.window?.undoManager)
     }
 
     private func clickedFavorite() -> Favorite? {
@@ -425,7 +520,6 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     private func containerCell(text: String) -> NSTableCellView {
         let cell = makeCell(identifier: "container")
-        cell.textField?.font = .systemFont(ofSize: 13)
         cell.textField?.textColor = .labelColor
         cell.textField?.stringValue = text
         cell.textField?.isEditable = false
@@ -437,7 +531,6 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
     private func favoriteCell(for favorite: Favorite) -> NSTableCellView {
         let cell = makeCell(identifier: "favorite")
-        cell.textField?.font = .systemFont(ofSize: 13)
         cell.textField?.textColor = .labelColor
         cell.textField?.stringValue = favorite.displayName
         // Renameable in place, the way Finder's sidebar is.
@@ -450,9 +543,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
             cell.imageView?.image = NSImage(systemSymbolName: "shippingbox", accessibilityDescription: containerNoun(favorite.account))
             cell.imageView?.contentTintColor = .secondaryLabelColor
         } else {
-            let icon = NSWorkspace.shared.icon(for: .folder)
-            icon.size = NSSize(width: 16, height: 16)
-            cell.imageView?.image = icon
+            cell.imageView?.image = BlobIcon.folder
             cell.imageView?.contentTintColor = nil
         }
         cell.toolTip = "\(favorite.account.qualifiedName) \u{2014} \(favorite.location.path)"
@@ -477,7 +568,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         textField.drawsBackground = false
         textField.focusRingType = .none
 
-        let cell = NSTableCellView()
+        let cell = SidebarCellView()
         cell.identifier = id
         cell.addSubview(textField)
         cell.textField = textField
@@ -494,6 +585,7 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         let imageView = NSImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.setContentHuggingPriority(.required, for: .horizontal)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
 
         cell.addSubview(imageView)
         cell.imageView = imageView
@@ -501,7 +593,8 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
         NSLayoutConstraint.activate([
             imageView.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
             imageView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            imageView.widthAnchor.constraint(equalToConstant: 16),
+            cell.iconSize,
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor),
             textField.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 5),
         ])
         return cell
@@ -512,9 +605,27 @@ final class ContainerSidebarViewController: NSViewController, NSOutlineViewDataS
 
 extension ContainerSidebarViewController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
-        // The rename/remove pair only means anything on a saved place.
-        let isFavorite = clickedFavorite() != nil
-        menu.items.forEach { $0.isEnabled = isFavorite }
+        menu.items = menuItems(forRow: outlineView.clickedRow)
+    }
+}
+
+/// A row that follows the sidebar icon size chosen in System Settings ▸ Appearance: the
+/// outline view hands each cell the size in force, and changes it when the setting does.
+private final class SidebarCellView: NSTableCellView {
+    lazy var iconSize = (imageView ?? self).widthAnchor.constraint(equalToConstant: 16)
+
+    override var rowSizeStyle: NSTableView.RowSizeStyle {
+        didSet {
+            // Headings keep their own small type at every size, as the system's do.
+            guard imageView != nil else { return }
+            let (font, icon): (CGFloat, CGFloat) = switch rowSizeStyle {
+            case .small: (11, 14)
+            case .large: (15, 20)
+            default: (13, 16)
+            }
+            textField?.font = .systemFont(ofSize: font)
+            iconSize.constant = icon
+        }
     }
 }
 

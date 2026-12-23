@@ -150,7 +150,7 @@ struct UploadPlan: Sendable, Hashable {
                     : "emits api: \(api.rawValue) — does NOT match standard BlobCreated filters",
                 confidence: api.firesBlobCreatedOnCommit
                     ? .fires("Fires standard BlobCreated subscriptions.")
-                    : .warns("Won't match standard BlobCreated filters.")
+                    : .warns("Won\u{2019}t match standard BlobCreated filters.")
             )
         case .s3:
             let operation = s3Operation ?? .put
@@ -165,7 +165,7 @@ struct UploadPlan: Sendable, Hashable {
                     ? "emits \(operation.rawValue) — a notification filtered to s3:ObjectCreated:Put will NOT fire"
                     : "emits \(operation.rawValue)",
                 confidence: operation.missedByPutOnlyFilter
-                    ? .warns("A notification filtered to s3:ObjectCreated:Put won't fire — this commits as CompleteMultipartUpload.")
+                    ? .warns("A notification filtered to s3:ObjectCreated:Put won\u{2019}t fire: this commits as CompleteMultipartUpload.")
                     : .fires("Fires s3:ObjectCreated:* and s3:ObjectCreated:Put subscriptions.")
             )
         }

@@ -547,8 +547,12 @@ final class InspectorViewController: NSViewController {
         labelField.font = .systemFont(ofSize: 12)
         labelField.textColor = .secondaryLabelColor
         labelField.translatesAutoresizingMaskIntoConstraints = false
-        labelField.setContentHuggingPriority(.required, for: .horizontal)
-        labelField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        labelField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        // Some labels are the user's own metadata keys, of any length. One wider than the
+        // pane has to truncate; insisting on its full width broke the layout instead.
+        labelField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        labelField.lineBreakMode = .byTruncatingTail
+        labelField.toolTip = label
 
         let valueField = wraps
             ? NSTextField(wrappingLabelWithString: value)
@@ -574,6 +578,7 @@ final class InspectorViewController: NSViewController {
         let pad = Self.rowPadding
         NSLayoutConstraint.activate([
             labelField.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            labelField.widthAnchor.constraint(lessThanOrEqualTo: row.widthAnchor, multiplier: 0.6),
             labelField.topAnchor.constraint(equalTo: row.topAnchor, constant: pad),
             labelField.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -pad),
             valueField.leadingAnchor.constraint(greaterThanOrEqualTo: labelField.trailingAnchor, constant: 12),
