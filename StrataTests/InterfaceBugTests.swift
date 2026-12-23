@@ -171,12 +171,12 @@ struct InterfaceBugTests {
 
     @Test("Switching views reports the selection of the view now on screen")
     func modeSwitchReports() async {
-        let provider = FolderProvider(containers: [], listings: ["": [blob("a")]])
+        let provider = FolderProvider(containers: [], listings: ["": [blob("a"), blob("b")]])
         let content = BrowserContentViewController()
         content.loadViewIfNeeded()
         content.provider = provider
         content.location = BrowserLocation(container: "c", prefix: "")
-        await settle { content.list.displayedObjects.count == 1 }
+        await settle { content.list.displayedObjects.count == 2 }
         var reported: [String]?
         content.onSelectionChange = { reported = $0.map(\.key) }
         content.list.select(keys: ["a"])
@@ -184,11 +184,10 @@ struct InterfaceBugTests {
         content.mode = .columns
         #expect(reported == [])
         // The list is hidden now, so what happens in it is nobody's business.
-        content.list.select(keys: [])
-        content.list.select(keys: ["a"])
+        content.list.select(keys: ["b"])
         #expect(reported == [])
         content.mode = .list
-        #expect(reported == ["a"])
+        #expect(reported == ["b"])
     }
 
     // MARK: - Sheets and windows
@@ -350,7 +349,7 @@ final class FolderProvider: StorageProvider, @unchecked Sendable {
     }
     func fetchMetadata(for object: StorageObject, in container: StorageContainer) async throws -> ObjectMetadata { throw CancellationError() }
     func objectURL(forKey key: String, in container: StorageContainer) -> URL? { nil }
-    func upload(from fileURL: URL, toKey key: String, in container: StorageContainer, contentType: String?, plan: UploadPlan, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {}
+    func upload(from fileURL: URL, toKey key: String, in container: StorageContainer, contentType: String?, plan: UploadPlan, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws { try await Task.sleep(for: .milliseconds(150)) }
     func download(fromKey key: String, in container: StorageContainer, to destinationURL: URL, onProgress: (@Sendable (Int64, Int64) -> Void)?) async throws {}
     func delete(key: String, in container: StorageContainer) async throws { lock.withLock { gone.append(key) } }
     func listAllKeys(under prefix: String, in container: StorageContainer) async throws -> [StorageObject] { [] }
