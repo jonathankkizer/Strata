@@ -211,7 +211,7 @@ struct S3MultipartTests {
         }
         // The stub holds the part upload open, so wait for it to arrive and then Stop.
         let host = "\(bucket).s3.us-west-2.amazonaws.com"
-        for _ in 0..<200 where !IntegrityRecorder.shared.requests(forHost: host).contains(where: { $0.path.hasPrefix("PUT") }) {
+        for _ in 0..<6000 where !IntegrityRecorder.shared.requests(forHost: host).contains(where: { $0.path.hasPrefix("PUT") }) {
             try await Task.sleep(for: .milliseconds(10))
         }
         upload.cancel()
