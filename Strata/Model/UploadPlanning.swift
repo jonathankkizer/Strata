@@ -33,12 +33,14 @@ struct SkippedFiles: Sendable, Equatable {
         func line(_ names: [String], _ reason: String) -> String? {
             guard !names.isEmpty else { return nil }
             let shown = names.sorted().prefix(3).joined(separator: ", ")
-            return "\(reason): \(shown)" + (names.count > 3 ? " and \(names.count - 3) more" : "")
+            return names.count > 3
+                ? String(localized: "\(reason): \(shown) and \(names.count - 3) more")
+                : String(localized: "\(reason): \(shown)")
         }
         return [
-            line(hidden, "Hidden"),
-            line(unreadable, "Can\u{2019}t be read"),
-            line(outside, "Links to somewhere else"),
+            line(hidden, String(localized: "Hidden")),
+            line(unreadable, String(localized: "Can\u{2019}t be read")),
+            line(outside, String(localized: "Links to somewhere else")),
         ].compactMap(\.self).joined(separator: "\n")
     }
 }

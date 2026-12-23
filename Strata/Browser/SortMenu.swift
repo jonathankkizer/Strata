@@ -12,7 +12,7 @@ enum SortMenu {
     /// A "Sort By" submenu. With `shortcuts`, items get ⌃⌥⌘1…5 (compact numbering,
     /// matching the app's ⌘1/⌘2 view switch).
     static func makeMenu(shortcuts: Bool) -> NSMenu {
-        let menu = NSMenu(title: "Sort By")
+        let menu = NSMenu(title: String(localized: "Sort By"))
         menu.autoenablesItems = true   // so items validate (checkmark on the current key)
         for (index, key) in order.enumerated() {
             let item = NSMenuItem(
@@ -29,7 +29,7 @@ enum SortMenu {
 
     /// A "Sort By" item wrapping the submenu, for insertion into a context menu.
     static func makeItem(shortcuts: Bool) -> NSMenuItem {
-        let item = NSMenuItem(title: "Sort By", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: String(localized: "Sort By"), action: nil, keyEquivalent: "")
         item.submenu = makeMenu(shortcuts: shortcuts)
         return item
     }

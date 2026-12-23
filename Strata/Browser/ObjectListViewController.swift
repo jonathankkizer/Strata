@@ -157,9 +157,9 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
         showEmptyState(
             symbol: "externaldrive.badge.questionmark",
-            title: "No Account Connected",
-            subtitle: "Connect to a storage account to browse your buckets and objects.",
-            actionTitle: "Connect\u{2026}",
+            title: String(localized: "No Account Connected"),
+            subtitle: String(localized: "Connect to a storage account to browse your buckets and objects."),
+            actionTitle: String(localized: "Connect\u{2026}"),
             action: #selector(BrowserSplitViewController.connectStorageAccount(_:))
         )
     }
@@ -167,11 +167,11 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     // MARK: - Configuration
 
     private func configureTable() {
-        addColumn(.name, title: "Name", width: 320, minWidth: 160, alignment: .left)
-        addColumn(.size, title: "Size", width: 90, minWidth: 60, alignment: .right)
-        addColumn(.tier, title: "Tier", width: 70, minWidth: 50, alignment: .left)
-        addColumn(.modified, title: "Date Modified", width: 170, minWidth: 120, alignment: .left)
-        addColumn(.kind, title: "Kind", width: 170, minWidth: 100, alignment: .left)
+        addColumn(.name, title: String(localized: "Name"), width: 320, minWidth: 160, alignment: .left)
+        addColumn(.size, title: String(localized: "Size"), width: 90, minWidth: 60, alignment: .right)
+        addColumn(.tier, title: String(localized: "Tier"), width: 70, minWidth: 50, alignment: .left)
+        addColumn(.modified, title: String(localized: "Date Modified"), width: 170, minWidth: 120, alignment: .left)
+        addColumn(.kind, title: String(localized: "Kind"), width: 170, minWidth: 100, alignment: .left)
 
         tableView.dataSource = self
         tableView.delegate = self
@@ -205,7 +205,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         tableView.autosaveName = "StrataObjectList"
         tableView.autosaveTableColumns = true
 
-        tableView.setAccessibilityLabel("Objects")
+        tableView.setAccessibilityLabel(String(localized: "Objects"))
 
         contextMenu = BrowseContextMenu(
             for: tableView,
@@ -443,12 +443,12 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
     private func showFilteredOrEmptyState() {
         if loaded.isEmpty {
-            showEmptyState(symbol: "tray", title: "This Folder Is Empty", subtitle: nil, actionTitle: nil, action: nil)
+            showEmptyState(symbol: "tray", title: String(localized: "This Folder Is Empty"), subtitle: nil, actionTitle: nil, action: nil)
         } else if items.isEmpty {
             showEmptyState(
                 symbol: "magnifyingglass",
-                title: "No Matches",
-                subtitle: "Nothing in this folder has \u{201C}\(filterText)\u{201D} in its name.",
+                title: String(localized: "No Matches"),
+                subtitle: String(localized: "Nothing in this folder has \u{201C}\(filterText)\u{201D} in its name."),
                 actionTitle: nil,
                 action: nil
             )
@@ -512,9 +512,9 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         let kind = provider?.kind ?? .azureBlob
         showEmptyState(
             symbol: "exclamationmark.triangle",
-            title: "Couldn\u{2019}t Load",
+            title: String(localized: "Couldn\u{2019}t Load"),
             subtitle: StorageErrorText.message(for: error, kind: kind).full,
-            actionTitle: "Try Again",
+            actionTitle: String(localized: "Try Again"),
             action: #selector(BrowserSplitViewController.refreshListing(_:))
         )
     }
@@ -529,7 +529,7 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
             symbol: canTryAgain ? "exclamationmark.triangle" : "cloud",
             title: text,
             subtitle: nil,
-            actionTitle: canTryAgain ? "Try Again" : nil,
+            actionTitle: canTryAgain ? String(localized: "Try Again") : nil,
             action: canTryAgain ? #selector(BrowserSplitViewController.refreshListing(_:)) : nil
         )
     }

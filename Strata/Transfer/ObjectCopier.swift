@@ -3,7 +3,7 @@ import Foundation
 /// The new copy is there and whole, but the original couldn't be removed.
 struct OriginalKeptError: LocalizedError {
     let reason: String
-    var errorDescription: String? { "Copied, but the original couldn\u{2019}t be deleted: \(reason)" }
+    var errorDescription: String? { String(localized: "Copied, but the original couldn\u{2019}t be deleted: \(reason)") }
 }
 
 /// Copies one object, and for a rename removes the original afterwards.

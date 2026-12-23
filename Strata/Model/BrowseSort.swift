@@ -12,11 +12,11 @@ enum SortKey: String, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .name: return "Name"
-        case .kind: return "Kind"
-        case .dateModified: return "Date Modified"
-        case .size: return "Size"
-        case .tier: return "Tier"
+        case .name: return String(localized: "Name")
+        case .kind: return String(localized: "Kind")
+        case .dateModified: return String(localized: "Date Modified")
+        case .size: return String(localized: "Size")
+        case .tier: return String(localized: "Tier")
         }
     }
 }

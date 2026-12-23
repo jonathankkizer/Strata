@@ -21,16 +21,16 @@ struct UpdateAlertController {
     func presentConsentPrompt() -> UpdateConsentChoice {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Check for Updates Automatically?"
-        alert.informativeText = """
+        alert.messageText = String(localized: "Check for Updates Automatically?")
+        alert.informativeText = String(localized: """
             Strata can check GitHub once a week and let you know when a new version is \
             available. Nothing about you or your storage accounts is sent — it is one \
             request for the repository's latest release.
 
             You can change this any time in Settings ▸ Updates.
-            """
-        alert.addButton(withTitle: "Check Automatically")
-        alert.addButton(withTitle: "Not Now")
+            """)
+        alert.addButton(withTitle: String(localized: "Check Automatically"))
+        alert.addButton(withTitle: String(localized: "Not Now"))
         // NSAlert only gives Escape to a button titled Cancel or Don't Save.
         alert.buttons[1].keyEquivalent = "\u{1b}"
 
@@ -45,20 +45,20 @@ struct UpdateAlertController {
     ) -> UpdateUserChoice {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "A new version of Strata is available."
-        alert.informativeText = "You have Strata \(current). Version \(latest) is ready to download."
+        alert.messageText = String(localized: "A new version of Strata is available.")
+        alert.informativeText = String(localized: "You have Strata \(current.description). Version \(latest.description) is ready to download.")
 
         if let body = release.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             alert.accessoryView = Self.releaseNotesView(body: body)
         }
 
-        alert.addButton(withTitle: "View Release on GitHub\u{2026}")
-        alert.addButton(withTitle: "Later")
+        alert.addButton(withTitle: String(localized: "View Release on GitHub\u{2026}"))
+        alert.addButton(withTitle: String(localized: "Later"))
         alert.buttons[1].keyEquivalent = "\u{1b}"
         // Only offered on a check the user didn't ask for. Someone who just chose
         // "Check for Updates…" wants this version's answer, not to mute it.
         if offerSkip {
-            alert.addButton(withTitle: "Skip This Version")
+            alert.addButton(withTitle: String(localized: "Skip This Version"))
         }
 
         switch alert.runModal() {
@@ -71,27 +71,27 @@ struct UpdateAlertController {
     func presentUpToDate(current: SemanticVersion) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "You\u{2019}re up to date."
-        alert.informativeText = "Strata \(current) is the latest version available."
-        alert.addButton(withTitle: "OK")
+        alert.messageText = String(localized: "You\u{2019}re up to date.")
+        alert.informativeText = String(localized: "Strata \(current.description) is the latest version available.")
+        alert.addButton(withTitle: String(localized: "OK"))
         _ = alert.runModal()
     }
 
     func presentNoReleaseFound() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "No releases have been published yet."
-        alert.informativeText = "There\u{2019}s no version of Strata on GitHub to compare this one with."
-        alert.addButton(withTitle: "OK")
+        alert.messageText = String(localized: "No releases have been published yet.")
+        alert.informativeText = String(localized: "There\u{2019}s no version of Strata on GitHub to compare this one with.")
+        alert.addButton(withTitle: String(localized: "OK"))
         _ = alert.runModal()
     }
 
     func presentError(_ error: any Error) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Couldn\u{2019}t check for updates."
+        alert.messageText = String(localized: "Couldn\u{2019}t check for updates.")
         alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "OK"))
         _ = alert.runModal()
     }
 

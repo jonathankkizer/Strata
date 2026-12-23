@@ -25,9 +25,9 @@ final class TransfersViewController: NSViewController {
 
     private let tableView = NSTableView()
     private let scrollView = NSScrollView()
-    private let emptyLabel = NSTextField(labelWithString: "No transfers")
-    private let clearButton = NSButton(title: "Clear", target: nil, action: nil)
-    private let cancelAllButton = NSButton(title: "Cancel All", target: nil, action: nil)
+    private let emptyLabel = NSTextField(labelWithString: String(localized: "No transfers"))
+    private let clearButton = NSButton(title: String(localized: "Clear"), target: nil, action: nil)
+    private let cancelAllButton = NSButton(title: String(localized: "Cancel All"), target: nil, action: nil)
     private let rowHeight: CGFloat = 66
     private let contentWidth: CGFloat = 380
 
@@ -37,7 +37,7 @@ final class TransfersViewController: NSViewController {
         view = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 180))
 
         // The window already says "Transfers" in its title bar.
-        let title = NSTextField(labelWithString: mode == .popover ? "Transfers" : "")
+        let title = NSTextField(labelWithString: mode == .popover ? String(localized: "Transfers") : "")
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.translatesAutoresizingMaskIntoConstraints = false
 
@@ -45,14 +45,14 @@ final class TransfersViewController: NSViewController {
         clearButton.controlSize = .small
         clearButton.target = self
         clearButton.action = #selector(clearFinished)
-        clearButton.toolTip = "Remove finished transfers from the list"
+        clearButton.toolTip = String(localized: "Remove finished transfers from the list")
         clearButton.translatesAutoresizingMaskIntoConstraints = false
 
         cancelAllButton.bezelStyle = .accessoryBarAction
         cancelAllButton.controlSize = .small
         cancelAllButton.target = self
         cancelAllButton.action = #selector(cancelAll)
-        cancelAllButton.toolTip = "Stop every transfer that hasn\u{2019}t finished"
+        cancelAllButton.toolTip = String(localized: "Stop every transfer that hasn\u{2019}t finished")
         cancelAllButton.translatesAutoresizingMaskIntoConstraints = false
 
         let separator = NSBox()
@@ -67,7 +67,7 @@ final class TransfersViewController: NSViewController {
         tableView.backgroundColor = .clear
         tableView.rowHeight = rowHeight
         tableView.selectionHighlightStyle = .none
-        tableView.setAccessibilityLabel("Transfers")
+        tableView.setAccessibilityLabel(String(localized: "Transfers"))
         tableView.dataSource = self
         tableView.delegate = self
         tableView.intercellSpacing = NSSize(width: 0, height: 0)

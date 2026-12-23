@@ -16,14 +16,14 @@ final class UpdateProgressPanel {
     func show(onCancel: @escaping () -> Void) {
         self.onCancel = onCancel
         panel.isReleasedWhenClosed = false
-        panel.title = "Software Update"
+        panel.title = String(localized: "Software Update")
 
-        let label = NSTextField(labelWithString: "Checking for updates\u{2026}")
+        let label = NSTextField(labelWithString: String(localized: "Checking for updates\u{2026}"))
         let bar = NSProgressIndicator()
         bar.style = .bar
         bar.isIndeterminate = true
         bar.startAnimation(nil)
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel(_:)))
+        let cancel = NSButton(title: String(localized: "Cancel"), target: self, action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
 
         let stack = NSStackView(views: [label, bar, cancel])

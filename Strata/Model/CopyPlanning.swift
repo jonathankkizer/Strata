@@ -86,11 +86,11 @@ enum CopyPlanning {
 
     /// Why a name can't be used, or nil when it can.
     static func problem(withName name: String) -> String? {
-        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Enter a name." }
-        if name.contains("/") { return "Names can\u{2019}t include a slash. It\u{2019}s what separates one folder from the next." }
-        if name == "." || name == ".." { return "\u{201C}\(name)\u{201D} means something else in a path. Choose a different name." }
-        if name.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return "Names can\u{2019}t include line breaks or control characters." }
-        if name.utf8.count > 1000 { return "That name is too long." }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(localized: "Enter a name.") }
+        if name.contains("/") { return String(localized: "Names can\u{2019}t include a slash. It\u{2019}s what separates one folder from the next.") }
+        if name == "." || name == ".." { return String(localized: "\u{201C}\(name)\u{201D} means something else in a path. Choose a different name.") }
+        if name.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return String(localized: "Names can\u{2019}t include line breaks or control characters.") }
+        if name.utf8.count > 1000 { return String(localized: "That name is too long.") }
         return nil
     }
 }

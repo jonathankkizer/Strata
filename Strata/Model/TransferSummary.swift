@@ -27,39 +27,64 @@ struct TransferSummary: Equatable {
 
         if failed.isEmpty {
             if succeeded.count == 1, let only = succeeded.first {
-                return TransferSummary(
-                    title: only.direction.noun.capitalized + " finished",
-                    body: only.fileName
-                )
+                let title: String
+                switch only.direction {
+                case .upload: title = String(localized: "Upload finished")
+                case .download: title = String(localized: "Download finished")
+                case .copy: title = String(localized: "Copy finished")
+                }
+                return TransferSummary(title: title, body: only.fileName)
             }
-            return TransferSummary(title: "\(succeeded.count) \(noun(for: succeeded)) finished", body: names(succeeded))
+            return TransferSummary(title: finishedTitle(succeeded), body: names(succeeded))
         }
 
         if failed.count == 1, let only = failed.first {
-            let verb = only.direction.noun
-            let title = succeeded.isEmpty
-                ? "Couldn\u{2019}t \(verb) \u{201C}\(only.fileName)\u{201D}"
-                : "\(succeeded.count) finished, 1 failed"
+            let title: String
+            if succeeded.isEmpty {
+                switch only.direction {
+                case .upload: title = String(localized: "Couldn\u{2019}t upload \u{201C}\(only.fileName)\u{201D}")
+                case .download: title = String(localized: "Couldn\u{2019}t download \u{201C}\(only.fileName)\u{201D}")
+                case .copy: title = String(localized: "Couldn\u{2019}t copy \u{201C}\(only.fileName)\u{201D}")
+                }
+            } else {
+                title = String(localized: "\(succeeded.count) finished, 1 failed")
+            }
             let body = succeeded.isEmpty
                 ? (only.failure ?? "")
-                : "\u{201C}\(only.fileName)\u{201D}: \(only.failure ?? "")"
+                : String(localized: "\u{201C}\(only.fileName)\u{201D}: \(only.failure ?? "")")
             return TransferSummary(title: title, body: body)
         }
 
         let title = succeeded.isEmpty
-            ? "\(failed.count) \(noun(for: failed)) failed"
-            : "\(succeeded.count) finished, \(failed.count) failed"
-        return TransferSummary(title: title, body: "Failed: " + names(failed))
+            ? failedTitle(failed)
+            : String(localized: "\(succeeded.count) finished, \(failed.count) failed")
+        return TransferSummary(title: title, body: String(localized: "Failed: \(names(failed))"))
     }
 
-    /// "uploads", "downloads", "copies", or "transfers" when it's a mix.
-    private static func noun(for outcomes: [Outcome]) -> String {
-        guard let first = outcomes.first?.direction, outcomes.allSatisfy({ $0.direction == first }) else { return "transfers" }
-        switch first {
-        case .upload: return "uploads"
-        case .download: return "downloads"
-        case .copy: return "copies"
+    /// "3 uploads finished", "3 downloads finished", "3 copies finished", or "3 transfers finished" when it's a mix.
+    private static func finishedTitle(_ outcomes: [Outcome]) -> String {
+        let count = outcomes.count
+        switch commonDirection(of: outcomes) {
+        case .upload: return String(localized: "\(count) uploads finished")
+        case .download: return String(localized: "\(count) downloads finished")
+        case .copy: return String(localized: "\(count) copies finished")
+        case nil: return String(localized: "\(count) transfers finished")
         }
+    }
+
+    private static func failedTitle(_ outcomes: [Outcome]) -> String {
+        let count = outcomes.count
+        switch commonDirection(of: outcomes) {
+        case .upload: return String(localized: "\(count) uploads failed")
+        case .download: return String(localized: "\(count) downloads failed")
+        case .copy: return String(localized: "\(count) copies failed")
+        case nil: return String(localized: "\(count) transfers failed")
+        }
+    }
+
+    private static func commonDirection(of outcomes: [Outcome]) -> TransferDirection? {
+        guard let first = outcomes.first?.direction, outcomes.allSatisfy({ $0.direction == first }) else { return nil }
+        return first
     }
 
     /// Up to two names, then a count: "a.csv, b.csv and 3 more".
@@ -67,17 +92,16 @@ struct TransferSummary: Equatable {
         let shown = outcomes.prefix(2).map(\.fileName)
         let rest = outcomes.count - shown.count
         let list = shown.joined(separator: ", ")
-        return rest > 0 ? "\(list) and \(rest) more" : list
+        return rest > 0 ? String(localized: "\(list) and \(rest) more") : list
     }
 }
 
 extension TransferDirection {
-    /// The noun, which in each case is also the verb.
-    var noun: String {
+    var title: String {
         switch self {
-        case .upload: return "upload"
-        case .download: return "download"
-        case .copy: return "copy"
+        case .upload: return String(localized: "Upload")
+        case .download: return String(localized: "Download")
+        case .copy: return String(localized: "Copy")
         }
     }
 }

@@ -24,8 +24,8 @@ struct CopyPlan: Sendable, Hashable {
                 systemName: "Event Grid",
                 operationSummary: "Copy Blob",
                 emissionSummary: "BlobCreated \u{00B7} api: \(api.rawValue)",
-                summary: "emits BlobCreated with api: \(api.rawValue)",
-                confidence: .warns("A subscription filtered to PutBlob or PutBlockList won\u{2019}t fire: this commits as CopyBlob.")
+                summary: String(localized: "emits BlobCreated with api: \(api.rawValue)"),
+                confidence: .warns(String(localized: "A subscription filtered to PutBlob or PutBlockList won\u{2019}t fire: this commits as CopyBlob."))
             )
         case .s3:
             guard byteCount <= Self.s3SingleRequestLimit else {
@@ -37,8 +37,8 @@ struct CopyPlan: Sendable, Hashable {
                 systemName: "Event Notifications",
                 operationSummary: "CopyObject",
                 emissionSummary: operation.rawValue,
-                summary: "emits \(operation.rawValue)",
-                confidence: .warns("A notification filtered to s3:ObjectCreated:Put won\u{2019}t fire: this commits as Copy.")
+                summary: String(localized: "emits \(operation.rawValue)"),
+                confidence: .warns(String(localized: "A notification filtered to s3:ObjectCreated:Put won\u{2019}t fire: this commits as Copy."))
             )
         }
     }

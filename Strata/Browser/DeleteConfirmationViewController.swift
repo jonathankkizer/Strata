@@ -36,8 +36,8 @@ final class DeleteConfirmationViewController: NSViewController {
     private let detailLabel = NSTextField(labelWithString: "")
     private let recoveryLabel = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let deleteButton = NSButton(title: "Delete", target: nil, action: nil)
+    private let cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
+    private let deleteButton = NSButton(title: String(localized: "Delete"), target: nil, action: nil)
 
     init(
         selection: [StorageObject],
@@ -71,7 +71,7 @@ final class DeleteConfirmationViewController: NSViewController {
         detailLabel.maximumNumberOfLines = 3
         detailLabel.preferredMaxLayoutWidth = Self.textWidth
         detailLabel.stringValue = selection.contains(where: \.isPrefix)
-            ? "Counting\u{2026}" : "Checking whether this can be undone\u{2026}"
+            ? String(localized: "Counting\u{2026}") : String(localized: "Checking whether this can be undone\u{2026}")
 
         recoveryLabel.font = .systemFont(ofSize: 11)
         recoveryLabel.textColor = .secondaryLabelColor
@@ -182,7 +182,7 @@ final class DeleteConfirmationViewController: NSViewController {
             // as one marker, while everything in it stayed. Say so, and don't offer a
             // delete that would report success for it.
             if let folder = unlisted.first {
-                self.detailLabel.stringValue = "Couldn\u{2019}t list what\u{2019}s in \u{201C}\(folder)\u{201D}, so it can\u{2019}t be deleted."
+                self.detailLabel.stringValue = String(localized: "Couldn\u{2019}t list what\u{2019}s in \u{201C}\(folder)\u{201D}, so it can\u{2019}t be deleted.")
                 self.deleteButton.isEnabled = false
                 return
             }
@@ -234,7 +234,7 @@ final class DeleteConfirmationViewController: NSViewController {
         // Into the running state: the sheet stays up, Delete becomes Stop.
         deleteButton.isEnabled = false
         deleteButton.keyEquivalent = ""
-        cancelButton.title = "Stop"
+        cancelButton.title = String(localized: "Stop")
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.action = #selector(stopDelete(_:))
         recoveryLabel.stringValue = ""
@@ -249,7 +249,7 @@ final class DeleteConfirmationViewController: NSViewController {
         let report: @Sendable (Int) -> Void = { [weak self] finished in
             Task { @MainActor in
                 self?.progress.doubleValue = Double(finished)
-                self?.detailLabel.stringValue = "Deleting \(min(finished, total)) of \(total)\u{2026}"
+                self?.detailLabel.stringValue = String(localized: "Deleting \(min(finished, total)) of \(total)\u{2026}")
             }
         }
 

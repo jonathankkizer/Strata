@@ -20,30 +20,30 @@ extension AzureCLIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .binaryNotFound:
-            return "Strata couldn\u{2019}t find the Azure CLI."
+            return String(localized: "Strata couldn\u{2019}t find the Azure CLI.")
         case .launchFailed(let message):
-            return "The Azure CLI couldn\u{2019}t be started: \(message)"
+            return String(localized: "The Azure CLI couldn\u{2019}t be started: \(message)")
         case .commandFailed(_, let message):
             // `az` explains itself well ("Please run 'az login' to setup account."),
             // so its own words are the most useful thing to show.
             return message
         case .malformedResponse:
-            return "The Azure CLI returned a token Strata couldn\u{2019}t read."
+            return String(localized: "The Azure CLI returned a token Strata couldn\u{2019}t read.")
         case .timedOut(let seconds):
-            return "The Azure CLI didn\u{2019}t answer within \(seconds) seconds."
+            return String(localized: "The Azure CLI didn\u{2019}t answer within \(seconds) seconds.")
         }
     }
 
     var recoverySuggestion: String? {
         switch self {
         case .binaryNotFound:
-            return "Install it with \u{201C}brew install azure-cli\u{201D} and sign in with \u{201C}az login\u{201D}. If it\u{2019}s installed somewhere unusual, set its location in Settings \u{25B8} Accounts."
+            return String(localized: "Install it with \u{201C}brew install azure-cli\u{201D} and sign in with \u{201C}az login\u{201D}. If it\u{2019}s installed somewhere unusual, set its location in Settings \u{25B8} Accounts.")
         case .commandFailed:
-            return "Run \u{201C}az login\u{201D} in Terminal, then try again."
+            return String(localized: "Run \u{201C}az login\u{201D} in Terminal, then try again.")
         case .malformedResponse:
-            return "Updating the Azure CLI (\u{201C}az upgrade\u{201D}) may help."
+            return String(localized: "Updating the Azure CLI (\u{201C}az upgrade\u{201D}) may help.")
         case .timedOut, .launchFailed:
-            return "Check that \u{201C}az account get-access-token\u{201D} works in Terminal."
+            return String(localized: "Check that \u{201C}az account get-access-token\u{201D} works in Terminal.")
         }
     }
 }

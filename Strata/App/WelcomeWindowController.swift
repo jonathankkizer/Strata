@@ -20,7 +20,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     private let favoritesTable = KeyNavTableView()
     private lazy var connectButton = makeActionButton(
-        title: "Connect to Storage Account\u{2026}",
+        title: String(localized: "Connect to Storage Account\u{2026}"),
         symbolName: "externaldrive.badge.plus",
         action: #selector(connectClicked(_:))
     )
@@ -30,12 +30,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         action: #selector(reconnectClicked(_:))
     )
     private let scrollView = NSScrollView()
-    private let emptyStateLabel = NSTextField(labelWithString: "No Saved Places")
+    private let emptyStateLabel = NSTextField(labelWithString: String(localized: "No Saved Places"))
     private let emptyStateHint = NSTextField(wrappingLabelWithString:
-        "Folders you add to the sidebar with ⌃⌘T show up here, ready to open."
+        String(localized: "Folders you add to the sidebar with ⌃⌘T show up here, ready to open.")
     )
     private let showOnLaunchCheckbox = NSButton(
-        checkboxWithTitle: "Show this window when Strata launches",
+        checkboxWithTitle: String(localized: "Show this window when Strata launches"),
         target: nil,
         action: nil
     )
@@ -127,11 +127,11 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             icon.heightAnchor.constraint(equalToConstant: 112),
         ])
 
-        let title = NSTextField(labelWithString: "Welcome to Strata")
+        let title = NSTextField(labelWithString: String(localized: "Welcome to Strata"))
         title.font = .systemFont(ofSize: 26, weight: .bold)
 
-        let version = UpdateCoordinator.currentVersionString() ?? "Development"
-        let versionLabel = NSTextField(labelWithString: "Version \(version)")
+        let version = UpdateCoordinator.currentVersionString() ?? String(localized: "Development")
+        let versionLabel = NSTextField(labelWithString: String(localized: "Version \(version)"))
         versionLabel.font = .systemFont(ofSize: 12)
         versionLabel.textColor = .secondaryLabelColor
 
@@ -139,9 +139,11 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         // own and never will. If `az login` hasn't happened, connecting cannot work,
         // and saying so here beats an auth error later.
         let signInNote = NSTextField(wrappingLabelWithString:
-            "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, "
-            + "using the sign-in you already have. Run az login or aws configure once, and Strata asks the "
-            + "CLI for fresh credentials each time. It never stores them."
+            String(localized: """
+                Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, \
+                using the sign-in you already have. Run az login or aws configure once, and Strata asks the \
+                CLI for fresh credentials each time. It never stores them.
+                """)
         )
         signInNote.font = .systemFont(ofSize: 11)
         signInNote.textColor = .secondaryLabelColor
@@ -183,12 +185,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 
     private func makeRightColumn() -> NSView {
-        let heading = NSTextField(labelWithString: "Saved Places")
+        let heading = NSTextField(labelWithString: String(localized: "Saved Places"))
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
         heading.textColor = .secondaryLabelColor
 
         favoritesTable.headerView = nil
-        favoritesTable.setAccessibilityLabel("Saved Places")
+        favoritesTable.setAccessibilityLabel(String(localized: "Saved Places"))
         favoritesTable.backgroundColor = .clear
         favoritesTable.rowSizeStyle = .custom
         favoritesTable.rowHeight = 44
@@ -336,7 +338,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         // span accounts, and opening one may mean reconnecting.
         // The account is qualified with its cloud: this list spans providers, and two
         // of them can each have an account called "prod".
-        let subtitle = NSTextField(labelWithString: "\(favorite.account.qualifiedName) — \(favorite.location.path)")
+        let subtitle = NSTextField(labelWithString: String(localized: "\(favorite.account.qualifiedName) — \(favorite.location.path)"))
         subtitle.font = .systemFont(ofSize: 11)
         subtitle.textColor = .secondaryLabelColor
         subtitle.lineBreakMode = .byTruncatingMiddle
@@ -396,7 +398,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         showOnLaunchCheckbox.state = StrataDefaults.showWelcomeOnLaunch ? .on : .off
         let account = StrataDefaults.lastAccount.flatMap { $0.isEmpty ? nil : $0 }
         reconnectButton.isHidden = account == nil
-        if let account { reconnectButton.title = "Reconnect to \(account.name)" }
+        if let account { reconnectButton.title = String(localized: "Reconnect to \(account.name)") }
     }
 
     @objc private func anyWindowBecameMain(_ notification: Notification) {

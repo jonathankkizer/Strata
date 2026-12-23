@@ -41,8 +41,8 @@ struct ConnectableAccountList: Sendable {
         accounts = listing.accounts.map(ConnectableAccount.init(azure:))
         guard let first = listing.unreadable.first else { return }
         note = listing.unreadable.count == 1
-            ? "Accounts in \u{201C}\(first.displayName)\u{201D} couldn\u{2019}t be read."
-            : "Accounts in \(listing.unreadable.count) subscriptions couldn\u{2019}t be read."
+            ? String(localized: "Accounts in \u{201C}\(first.displayName)\u{201D} couldn\u{2019}t be read.")
+            : String(localized: "Accounts in \(listing.unreadable.count) subscriptions couldn\u{2019}t be read.")
         noteDetail = listing.unreadable.map(\.displayName).joined(separator: "\n")
     }
 }
@@ -51,14 +51,14 @@ extension ConnectableAccount {
     init(azure account: StorageAccountRef) {
         self.init(
             name: account.name,
-            detail: "\(account.subscriptionName) \u{00B7} \(account.location)",
-            badge: account.isHierarchicalNamespace ? "Data Lake" : nil
+            detail: String(localized: "\(account.subscriptionName) \u{00B7} \(account.location)"),
+            badge: account.isHierarchicalNamespace ? String(localized: "Data Lake") : nil
         )
     }
 
     init(service: S3Service) {
         let port = service.endpoint.port.map { ":\($0)" } ?? ""
-        self.init(name: service.name, detail: "\(service.endpoint.host ?? "")\(port) \u{00B7} \(service.profile)")
+        self.init(name: service.name, detail: String(localized: "\(service.endpoint.host ?? "")\(port) \u{00B7} \(service.profile)"))
     }
 
     init(awsProfile profile: AWSProfile) {

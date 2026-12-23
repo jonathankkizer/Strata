@@ -212,15 +212,15 @@ final class InspectorViewController: NSViewController {
         let type = StorageObject.utType(contentType: metadata?.contentType ?? object.contentType, key: object.key)
         let size = metadata?.size ?? object.size
         let icon = object.isPrefix ? NSWorkspace.shared.icon(for: .folder) : NSWorkspace.shared.icon(for: type)
-        let kind = object.isPrefix ? "Folder" : (type.localizedDescription ?? "Document")
+        let kind = object.isPrefix ? String(localized: "Folder") : (type.localizedDescription ?? String(localized: "Document"))
         addHeader(
             icon: icon,
             name: lastComponent(of: object.key),
-            subtitle: object.isPrefix ? kind : "\(kind) – \(byteFormatter.string(fromByteCount: size))"
+            subtitle: object.isPrefix ? kind : String(localized: "\(kind) – \(byteFormatter.string(fromByteCount: size))")
         )
 
         if object.isPrefix {
-            addFullWidth(section("Information", rows: [Row("Path", object.key, wraps: false)]), spacingAfter: Self.sectionSpacing)
+            addFullWidth(section(String(localized: "Information"), rows: [Row(String(localized: "Path"), object.key, wraps: false)]), spacingAfter: Self.sectionSpacing)
             return
         }
 
@@ -229,23 +229,23 @@ final class InspectorViewController: NSViewController {
         // details only some people need.
         var rows: [Row] = []
         if let modified = metadata?.lastModified ?? object.lastModified {
-            rows.append(Row("Modified", dateFormatter.string(from: modified)))
+            rows.append(Row(String(localized: "Modified"), dateFormatter.string(from: modified)))
         }
-        rows.append(Row("Tier", metadata?.storageClass ?? object.storageClass ?? "—"))
-        rows.append(Row("Path", object.key, wraps: false))
+        rows.append(Row(String(localized: "Tier"), metadata?.storageClass ?? object.storageClass ?? "—"))
+        rows.append(Row(String(localized: "Path"), object.key, wraps: false))
         if StrataDefaults.inspectorShowsMore {
-            rows.append(Row("Size", Self.exactSize(size)))
-            rows.append(Row("Content Type", metadata?.contentType ?? object.contentType ?? "—", wraps: false))
-            if let blobType = metadata?.blobType { rows.append(Row("Blob Type", blobType)) }
+            rows.append(Row(String(localized: "Size"), Self.exactSize(size)))
+            rows.append(Row(String(localized: "Content Type"), metadata?.contentType ?? object.contentType ?? "—", wraps: false))
+            if let blobType = metadata?.blobType { rows.append(Row(String(localized: "Blob Type"), blobType)) }
             if let etag = metadata?.etag ?? object.etag {
-                rows.append(Row("ETag", Self.displayETag(etag), wraps: false))
+                rows.append(Row(String(localized: "ETag"), Self.displayETag(etag), wraps: false))
             }
         }
-        addFullWidth(section("Information", rows: rows, accessory: showMoreButton()), spacingAfter: Self.sectionSpacing)
+        addFullWidth(section(String(localized: "Information"), rows: rows, accessory: showMoreButton()), spacingAfter: Self.sectionSpacing)
 
         if let custom = metadata?.custom, !custom.isEmpty {
             let rows = custom.sorted { $0.key < $1.key }.map { Row($0.key, $0.value) }
-            addFullWidth(section("Metadata", rows: rows), spacingAfter: Self.sectionSpacing)
+            addFullWidth(section(String(localized: "Metadata"), rows: rows), spacingAfter: Self.sectionSpacing)
         }
 
         if let providerKind {
@@ -273,19 +273,19 @@ final class InspectorViewController: NSViewController {
 
         addHeader(
             icon: NSImage(named: NSImage.multipleDocumentsName) ?? NSWorkspace.shared.icon(for: .data),
-            name: "\(objects.count) items",
-            subtitle: blobs.isEmpty ? "Folders" : byteFormatter.string(fromByteCount: totalBytes)
+            name: String(localized: "\(objects.count) items"),
+            subtitle: blobs.isEmpty ? String(localized: "Folders") : byteFormatter.string(fromByteCount: totalBytes)
         )
 
         var rows: [Row] = []
-        if !folders.isEmpty { rows.append(Row("Folders", "\(folders.count)")) }
+        if !folders.isEmpty { rows.append(Row(String(localized: "Folders"), "\(folders.count)")) }
         if !blobs.isEmpty {
-            rows.append(Row("Blobs", "\(blobs.count)"))
+            rows.append(Row(String(localized: "Blobs"), "\(blobs.count)"))
             if let largest = blobs.max(by: { $0.size < $1.size }) {
-                rows.append(Row("Largest", "\(lastComponent(of: largest.key)) – \(byteFormatter.string(fromByteCount: largest.size))", wraps: false))
+                rows.append(Row(String(localized: "Largest"), String(localized: "\(lastComponent(of: largest.key)) – \(byteFormatter.string(fromByteCount: largest.size))"), wraps: false))
             }
         }
-        addFullWidth(section("Information", rows: rows), spacingAfter: Self.sectionSpacing)
+        addFullWidth(section(String(localized: "Information"), rows: rows), spacingAfter: Self.sectionSpacing)
 
         // The differentiator still applies in bulk: re-uploading this selection emits
         // a mix of events, and which ones is exactly what the user wants to know.
@@ -378,7 +378,7 @@ final class InspectorViewController: NSViewController {
     /// expands the Information section. The choice sticks, as it does there.
     private func showMoreButton() -> NSButton {
         let button = NSButton(
-            title: StrataDefaults.inspectorShowsMore ? "Show Less" : "Show More",
+            title: StrataDefaults.inspectorShowsMore ? String(localized: "Show Less") : String(localized: "Show More"),
             target: self,
             action: #selector(toggleShowMore(_:))
         )
@@ -402,8 +402,8 @@ final class InspectorViewController: NSViewController {
         ).predictedEvent
 
         let container = section(event.systemName, rows: [
-            Row("Re-upload", event.operationSummary),
-            Row("Emits", event.emissionSummary),
+            Row(String(localized: "Re-upload"), event.operationSummary),
+            Row(String(localized: "Emits"), event.emissionSummary),
         ])
 
         let reassuring = event.confidence.isReassuring
@@ -442,7 +442,7 @@ final class InspectorViewController: NSViewController {
         // Ties broken by name so the order doesn't wobble between selections of the
         // same shape — dictionary order isn't stable.
         let rows = counts.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) })
-            .map { Row($0.key, "\($0.value) of \(blobs.count) on re-upload") }
+            .map { Row($0.key, String(localized: "\($0.value) of \(blobs.count) on re-upload")) }
         return section(systemName, rows: rows)
     }
 
@@ -454,10 +454,10 @@ final class InspectorViewController: NSViewController {
     private func quickActions(multiple: Bool) -> NSView {
         var buttons: [NSButton] = []
         if !multiple {
-            buttons.append(quickAction("Quick Look", symbol: "eye", action: #selector(BrowserSplitViewController.toggleQuickLook(_:))))
+            buttons.append(quickAction(String(localized: "Quick Look"), symbol: "eye", action: #selector(BrowserSplitViewController.toggleQuickLook(_:))))
         }
-        buttons.append(quickAction("Download", symbol: "arrow.down", action: #selector(BrowserSplitViewController.downloadSelection(_:))))
-        buttons.append(quickAction("Download To…", symbol: "folder", action: #selector(BrowserSplitViewController.downloadSelectionTo(_:))))
+        buttons.append(quickAction(String(localized: "Download"), symbol: "arrow.down", action: #selector(BrowserSplitViewController.downloadSelection(_:))))
+        buttons.append(quickAction(String(localized: "Download To…"), symbol: "folder", action: #selector(BrowserSplitViewController.downloadSelectionTo(_:))))
 
         let row = NSStackView(views: buttons)
         row.orientation = .horizontal
@@ -511,7 +511,7 @@ final class InspectorViewController: NSViewController {
     // MARK: - Empty state
 
     private func emptyState() -> NSView {
-        let label = NSTextField(labelWithString: "No Selection")
+        let label = NSTextField(labelWithString: String(localized: "No Selection"))
         label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
         label.alignment = .center
@@ -593,7 +593,7 @@ final class InspectorViewController: NSViewController {
     /// rounds. The Finder's Get Info gives both the same way.
     static func exactSize(_ bytes: Int64) -> String {
         let number = NumberFormatter.localizedString(from: NSNumber(value: bytes), number: .decimal)
-        return bytes == 1 ? "1 byte" : "\(number) bytes"
+        return bytes == 1 ? String(localized: "1 byte") : String(localized: "\(number) bytes")
     }
 
     /// Azure returns the ETag as an HTTP entity tag, quotes included

@@ -80,13 +80,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if queue.hasActive {
             let count = queue.activeCount
             let alert = NSAlert()
-            alert.messageText = "Quit Strata?"
-            let noun = count == 1 ? "transfer" : "transfers"
-            alert.informativeText = "\(count) \(noun) in progress will be cancelled."
+            alert.messageText = String(localized: "Quit Strata?")
+            alert.informativeText = count == 1
+                ? String(localized: "1 transfer in progress will be cancelled.")
+                : String(localized: "\(count) transfers in progress will be cancelled.")
             // Destructive, so that Return (which ⌘Q's fingers are already near) doesn't
             // throw away an hour's upload.
-            alert.addButton(withTitle: "Quit").hasDestructiveAction = true
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Quit")).hasDestructiveAction = true
+            alert.addButton(withTitle: String(localized: "Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
         guard queue.hasUnfinishedUploads else { return .terminateNow }
