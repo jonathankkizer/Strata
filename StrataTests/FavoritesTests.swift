@@ -48,16 +48,9 @@ struct FavoriteTests {
 @Suite("Favorites store")
 struct FavoritesStoreTests {
 
-    /// Each test gets its own defaults suite, since Swift Testing runs tests in
-    /// parallel, and cleans up after itself rather than leaving plists behind.
-    private func withStore(_ body: (FavoritesStore, UserDefaults) throws -> Void) rethrows {
-        let name = "com.kizersolutions.strata.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer {
-            defaults.removePersistentDomain(forName: name)
-            UserDefaults.standard.removeSuite(named: name)
-        }
-        try body(FavoritesStore(defaults: defaults), defaults)
+    /// Each test gets its own preferences, since Swift Testing runs tests in parallel.
+    private func withStore(_ body: (FavoritesStore, UserDefaults) throws -> Void) throws {
+        try withScratchDefaults { try body(FavoritesStore(defaults: $0), $0) }
     }
 
     private func favorite(_ prefix: String, account: ProviderAccount = .azure("acct")) -> Favorite {
@@ -65,15 +58,15 @@ struct FavoritesStoreTests {
     }
 
     @Test("A new store is empty")
-    func startsEmpty() {
-        withStore { store, _ in
+    func startsEmpty() throws {
+        try withStore { store, _ in
             #expect(store.isEmpty)
         }
     }
 
     @Test("Adding the same place twice is refused")
-    func duplicatesRefused() {
-        withStore { store, _ in
+    func duplicatesRefused() throws {
+        try withStore { store, _ in
             #expect(store.add(favorite("raw/")))
             #expect(!store.add(favorite("raw/")))
             #expect(store.favorites.count == 1)
@@ -81,8 +74,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("The same folder in a different account is a different place")
-    func perAccount() {
-        withStore { store, _ in
+    func perAccount() throws {
+        try withStore { store, _ in
             #expect(store.add(favorite("raw/", account: .azure("one"))))
             #expect(store.add(favorite("raw/", account: .azure("two"))))
             #expect(store.favorites.count == 2)
@@ -90,8 +83,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("contains matches on the place, driving Add to Sidebar being disabled")
-    func contains() {
-        withStore { store, _ in
+    func contains() throws {
+        try withStore { store, _ in
             store.add(favorite("raw/"))
             #expect(store.contains(account: .azure("acct"), location: BrowserLocation(container: "data", prefix: "raw/")))
             #expect(!store.contains(account: .azure("acct"), location: BrowserLocation(container: "data", prefix: "cooked/")))
@@ -100,8 +93,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Removing takes out only the one asked for")
-    func remove() {
-        withStore { store, _ in
+    func remove() throws {
+        try withStore { store, _ in
             let first = favorite("a/")
             store.add(first)
             store.add(favorite("b/"))
@@ -111,8 +104,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Renaming to blank restores the folder's own name")
-    func rename() {
-        withStore { store, _ in
+    func rename() throws {
+        try withStore { store, _ in
             let item = favorite("raw/")
             store.add(item)
             store.rename(id: item.id, to: "Landing zone")
@@ -124,8 +117,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Moving down accounts for the row leaving its old slot")
-    func moveDown() {
-        withStore { store, _ in
+    func moveDown() throws {
+        try withStore { store, _ in
             let a = favorite("a/"), b = favorite("b/"), c = favorite("c/")
             [a, b, c].forEach { store.add($0) }
             // Dropping A at index 2 of [A, B, C] means "between B and C".
@@ -135,8 +128,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Moving up inserts at the index given")
-    func moveUp() {
-        withStore { store, _ in
+    func moveUp() throws {
+        try withStore { store, _ in
             let a = favorite("a/"), b = favorite("b/"), c = favorite("c/")
             [a, b, c].forEach { store.add($0) }
             store.move(id: c.id, to: 0)
@@ -145,8 +138,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Dropping a row onto itself changes nothing")
-    func moveNoOp() {
-        withStore { store, _ in
+    func moveNoOp() throws {
+        try withStore { store, _ in
             let a = favorite("a/"), b = favorite("b/")
             [a, b].forEach { store.add($0) }
             store.move(id: a.id, to: 0)
@@ -156,8 +149,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Moving to the end works")
-    func moveToEnd() {
-        withStore { store, _ in
+    func moveToEnd() throws {
+        try withStore { store, _ in
             let a = favorite("a/"), b = favorite("b/"), c = favorite("c/")
             [a, b, c].forEach { store.add($0) }
             store.move(id: b.id, to: 3)
@@ -166,8 +159,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Inserting at an index puts it there, for a drop between rows")
-    func addAtIndex() {
-        withStore { store, _ in
+    func addAtIndex() throws {
+        try withStore { store, _ in
             store.add(favorite("a/"))
             store.add(favorite("c/"))
             store.add(favorite("b/"), at: 1)
@@ -176,8 +169,8 @@ struct FavoritesStoreTests {
     }
 
     @Test("Favorites and their order survive a relaunch")
-    func persists() {
-        withStore { store, defaults in
+    func persists() throws {
+        try withStore { store, defaults in
             store.add(favorite("a/"))
             let b = favorite("b/")
             store.add(b)

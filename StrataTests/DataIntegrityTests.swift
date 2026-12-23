@@ -253,21 +253,17 @@ struct FavoritesResilienceTests {
 
     @Test("One unreadable favorite costs only itself, and is kept aside")
     func lossyLoad() throws {
-        let name = "com.kizersolutions.strata.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer {
-            defaults.removePersistentDomain(forName: name)
-            UserDefaults.standard.removeSuite(named: name)
-        }
-        let good = Favorite(account: .azure("acct"), container: "data", prefix: "raw/")
-        var array = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode([good])) as? [Any])
-        array.append(["something": "from a newer version"])
-        let stored = try JSONSerialization.data(withJSONObject: array)
-        defaults.set(stored, forKey: "Favorites")
+        try withScratchDefaults { defaults in
+            let good = Favorite(account: .azure("acct"), container: "data", prefix: "raw/")
+            var array = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode([good])) as? [Any])
+            array.append(["something": "from a newer version"])
+            let stored = try JSONSerialization.data(withJSONObject: array)
+            defaults.set(stored, forKey: "Favorites")
 
-        let store = FavoritesStore(defaults: defaults)
-        #expect(store.favorites.map(\.id) == [good.id])
-        #expect(defaults.data(forKey: FavoritesStore.unreadableBackupKey) == stored)
+            let store = FavoritesStore(defaults: defaults)
+            #expect(store.favorites.map(\.id) == [good.id])
+            #expect(defaults.data(forKey: FavoritesStore.unreadableBackupKey) == stored)
+        }
     }
 }
 

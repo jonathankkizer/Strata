@@ -5,10 +5,14 @@ extension UserDefaults {
     /// store of their own, emptied for each run: they connect to made-up accounts, and
     /// writing those to the real one replaced whichever account this Mac last used.
     ///
+    /// That store is named by a path, so its file is in the temporary folder and not among
+    /// the real ones in ~/Library/Preferences.
+    ///
     /// Unchecked because `UserDefaults` is documented as thread-safe but not marked so.
     nonisolated(unsafe) static let strata: UserDefaults = {
-        let name = "com.kizersolutions.strata.unit-tests"
-        guard UpdateCoordinator.isRunningTests, let scratch = UserDefaults(suiteName: name) else { return .standard }
+        guard UpdateCoordinator.isRunningTests else { return .standard }
+        let name = URL.temporaryDirectory.appending(path: "com.kizersolutions.strata.unit-tests").path
+        guard let scratch = UserDefaults(suiteName: name) else { return .standard }
         scratch.removePersistentDomain(forName: name)
         return scratch
     }()
@@ -16,6 +20,11 @@ extension UserDefaults {
 
 /// App-wide user preferences, UserDefaults-backed.
 enum StrataDefaults {
+
+    /// Whether AppKit may save window, column, sidebar and toolbar layouts by itself. It
+    /// always saves them to the app's real settings, whatever `UserDefaults.strata` is, so
+    /// the unit tests' windows would leave their layout for the real ones to open with.
+    static var autosavesLayout: Bool { !UpdateCoordinator.isRunningTests }
 
     private static let askBeforeUploadingKey = "AskBeforeUploading"
 
