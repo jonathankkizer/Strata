@@ -220,11 +220,19 @@ struct ResumeRequest: Sendable {
 /// - `azlost…`: the first block-list commit answers InvalidBlockList.
 /// - `s3fail2…`: part 2 fails the first time.
 /// - `s3gone…`: parts for upload `UP-OLD` answer NoSuchUpload.
+/// - `s3commiterr…`: the completing request answers 200 with an error in its body.
 /// Everything else succeeds. New multipart uploads get ID `UP1`.
 final class ResumeStub: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var log: [String: [ResumeRequest]] = [:]
     nonisolated(unsafe) private static var failedOnce = Set<String>()
+    nonisolated(unsafe) private static var hooks: [String: @Sendable (ResumeRequest) -> Void] = [:]
+
+    /// Runs `hook` as each request to `host` arrives, before it is answered: how a test
+    /// changes the local file part-way through an upload.
+    static func onRequest(to host: String, _ hook: @escaping @Sendable (ResumeRequest) -> Void) {
+        lock.withLock { hooks[host] = hook }
+    }
 
     static func host(_ prefix: String) -> String {
         prefix + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(10)
@@ -270,7 +278,11 @@ final class ResumeStub: URLProtocol {
         let query = url.query(percentEncoded: true) ?? ""
         let body = bodyData()
         let entry = ResumeRequest(method: method, query: query, body: String(data: body, encoding: .utf8) ?? "")
-        Self.lock.withLock { Self.log[host, default: []].append(entry) }
+        let hook = Self.lock.withLock {
+            Self.log[host, default: []].append(entry)
+            return Self.hooks[host]
+        }
+        hook?(entry)
 
         var status = 200
         var headers: [String: String] = [:]
@@ -296,6 +308,10 @@ final class ResumeStub: URLProtocol {
             } else {
                 headers["ETag"] = "\"etag\(part)\""
             }
+        } else if method == "POST", host.hasPrefix("s3commiterr") {
+            // S3 sends the 200 before it has finished assembling the object, then
+            // reports a failure in the body.
+            responseBody = "<?xml version=\"1.0\"?>\n<Error><Code>InternalError</Code><Message>We encountered an internal error.</Message></Error>"
         } else if method == "DELETE" {
             status = 204
         }

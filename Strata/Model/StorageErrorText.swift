@@ -58,6 +58,16 @@ enum StorageErrorText {
                 summary: "This Mac\u{2019}s clock is too far off for the request to be accepted.",
                 suggestion: "Turn on \u{201C}Set time and date automatically\u{201D} in System Settings \u{25B8} General \u{25B8} Date & Time."
             )
+        case StorageProviderError.sourceChanged:
+            return Message(
+                summary: "The file changed while it was being uploaded.",
+                suggestion: "Nothing was replaced. Try again once the file is no longer being written to."
+            )
+        case StorageProviderError.incompleteListing:
+            return Message(
+                summary: "\(kind.displayName) stopped before the end of the list.",
+                suggestion: "Some items would be missing, so none are shown. Try again."
+            )
         case StorageProviderError.notImplemented:
             return Message(summary: "\(kind.displayName) can\u{2019}t do that yet.", suggestion: nil)
         case let error as LocalizedError:

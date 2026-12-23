@@ -508,7 +508,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         // NSSavePanel handles the overwrite confirmation itself.
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            TransferQueue.shared.enqueueDownload(object: object, container: container, to: url, provider: provider)
+            TransferQueue.shared.enqueueDownload(object: object, container: container, to: url, provider: provider, replacingExisting: true)
         }
     }
 

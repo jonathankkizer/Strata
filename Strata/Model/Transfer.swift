@@ -32,7 +32,7 @@ final class TransferItem {
     let id = UUID()
     let direction: TransferDirection
     /// Display name: the file name at whichever end is local.
-    let fileName: String
+    private(set) var fileName: String
     /// Human-readable "where it's going": the remote folder for an upload, the local
     /// folder for a download.
     let destination: String
@@ -40,7 +40,7 @@ final class TransferItem {
     let container: StorageContainer
     /// The local end of the transfer — the source file for an upload, the destination
     /// file for a download.
-    let localURL: URL
+    private(set) var localURL: URL
     let contentType: String?
     /// Uploads only: the plan whose predicted REST operation drives the write.
     let plan: UploadPlan?
@@ -57,6 +57,9 @@ final class TransferItem {
     /// drag-to-Finder file promise, which must not signal Finder until the bytes
     /// have actually landed.
     var onFinish: ((Error?) -> Void)?
+
+    /// Downloads only: whether the user agreed to overwrite `localURL`.
+    var replacesExisting = false
 
     /// What earlier attempts got onto the service (uploads) or down to disk
     /// (downloads), so Retry carries on from there. Kept for the item's life.
@@ -110,6 +113,20 @@ final class TransferItem {
         self.provider = provider
         self.byteCount = byteCount
         self.predictedEvent = nil
+    }
+
+    /// Reports the ending once: a retry must not signal a waiting file promise twice.
+    func finish(_ error: Error?) {
+        let report = onFinish
+        onFinish = nil
+        report?(error)
+    }
+
+    /// Records where a download ended up, which isn't where it was headed if another
+    /// file took that name in the meantime.
+    func landed(at url: URL) {
+        localURL = url
+        fileName = url.lastPathComponent
     }
 
     var fractionCompleted: Double {

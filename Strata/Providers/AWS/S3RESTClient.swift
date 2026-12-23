@@ -115,6 +115,7 @@ struct S3RESTClient: Sendable {
         var all: [StorageObject] = []
         var token: String?
         repeat {
+            let previous = token
             let page = try await listObjectsPage(
                 bucket: bucket,
                 prefix: prefix,
@@ -125,8 +126,11 @@ struct S3RESTClient: Sendable {
             all.append(contentsOf: page.objects)
             await onPage?(page.objects)
             token = page.isTruncated ? page.continuationToken : nil
-            // Defensive: a truncated page with no token would otherwise spin forever.
-            if page.isTruncated && page.continuationToken == nil { break }
+            // Neither can be followed, and the second would spin forever. An error, not
+            // an early end: a folder delete works from this list.
+            if page.isTruncated, token == nil || token == previous {
+                throw StorageProviderError.incompleteListing
+            }
         } while token != nil
         return all
     }
@@ -324,21 +328,24 @@ struct S3RESTClient: Sendable {
         resume: UploadResumeState? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws {
-        let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
+        let source = FileFingerprint(fileURL)
+        let total = source.map { Int64($0.size) } ?? 0
         let partSize = Self.effectivePartSize(requested: partSize, fileSize: total)
         let state = resume ?? UploadResumeState()
-        if !state.prepare(for: fileURL, chunkSize: partSize), let stale = state.uploadID {
+        let earlier = state.uploadID   // read first: `prepare` forgets it when the file changed
+        state.prepare(for: fileURL, chunkSize: partSize)
+        if let stale = earlier, state.uploadID == nil {
             // The file changed since the last attempt: its upload can't be reused.
             await abortDetached(bucket: bucket, key: key, uploadID: stale)
         }
         let resuming = state.uploadID != nil
 
         do {
-            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, total: total, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
+            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
         } catch S3Error.httpError(404, .some("NoSuchUpload"), _) where resuming {
             state.reset()
             state.prepare(for: fileURL, chunkSize: partSize)
-            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, total: total, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
+            try await sendParts(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, partSize: partSize, source: source, state: state, keepOnFailure: resume != nil, onProgress: onProgress)
         }
     }
 
@@ -348,11 +355,12 @@ struct S3RESTClient: Sendable {
         fileURL: URL,
         contentType: String?,
         partSize: Int,
-        total: Int64,
+        source: FileFingerprint?,
         state: UploadResumeState,
         keepOnFailure: Bool,
         onProgress: (@Sendable (Int64, Int64) -> Void)?
     ) async throws {
+        let total = source.map { Int64($0.size) } ?? 0
         let uploadID: String
         if let existing = state.uploadID {
             uploadID = existing
@@ -376,7 +384,9 @@ struct S3RESTClient: Sendable {
                 }
                 try handle.seek(toOffset: UInt64(offset))
                 let chunk = try handle.read(upToCount: partSize) ?? Data()
-                if chunk.isEmpty { break }
+                guard Int64(chunk.count) == min(Int64(partSize), total - offset) else {
+                    throw StorageProviderError.sourceChanged
+                }
                 let etag = try await uploadPart(
                     bucket: bucket,
                     key: key,
@@ -399,13 +409,18 @@ struct S3RESTClient: Sendable {
                 try await putObject(bucket: bucket, key: key, fileURL: fileURL, contentType: contentType, onProgress: onProgress)
                 return
             }
+            // Parts read before and after an edit don't belong to any one version of the
+            // file, so check before making them an object.
+            guard FileFingerprint(fileURL) == source else { throw StorageProviderError.sourceChanged }
             try await completeMultipartUpload(bucket: bucket, key: key, uploadID: uploadID, parts: parts)
             state.reset()
         } catch {
             let stopped = error is CancellationError || (error as? URLError)?.code == .cancelled
             // Kept open only if someone will come back for it: a caller that passed no
             // resume state never makes a second attempt.
-            if stopped || !keepOnFailure {
+            // Parts of a file that has since changed are no use to anyone either.
+            let unusable = (error as? StorageProviderError) == .sourceChanged
+            if stopped || unusable || !keepOnFailure {
                 await abortDetached(bucket: bucket, key: key, uploadID: uploadID)
                 state.reset()
             }
@@ -500,7 +515,8 @@ struct S3RESTClient: Sendable {
             payload: .data(body),
             bucket: bucket,
             body: .data(body),
-            extraHeaders: ["Content-Type": "application/xml"]
+            extraHeaders: ["Content-Type": "application/xml"],
+            mayFailWithSuccessStatus: true
         )
     }
 
@@ -570,6 +586,7 @@ struct S3RESTClient: Sendable {
         bucket: String? = nil,
         body: RequestBody? = nil,
         extraHeaders: [String: String] = [:],
+        mayFailWithSuccessStatus: Bool = false,
         delegate: (any URLSessionTaskDelegate)? = nil
     ) async throws -> (data: Data, response: HTTPURLResponse) {
         // Starting a multipart upload is the one request that isn't idempotent: a
@@ -581,7 +598,8 @@ struct S3RESTClient: Sendable {
             try await policy.run {
                 try await performOnce(
                     method: method, url: url, payload: payload, bucket: bucket,
-                    body: body, extraHeaders: extraHeaders, delegate: delegate
+                    body: body, extraHeaders: extraHeaders,
+                    mayFailWithSuccessStatus: mayFailWithSuccessStatus, delegate: delegate
                 )
             }
         }
@@ -606,6 +624,7 @@ struct S3RESTClient: Sendable {
         bucket: String?,
         body: RequestBody?,
         extraHeaders: [String: String],
+        mayFailWithSuccessStatus: Bool,
         delegate: (any URLSessionTaskDelegate)?
     ) async throws -> (data: Data, response: HTTPURLResponse) {
         let request = try await signedRequest(method: method, url: url, payload: payload, extraHeaders: extraHeaders)
@@ -624,10 +643,14 @@ struct S3RESTClient: Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw S3Error.notHTTPResponse
         }
-        guard (200..<300).contains(http.statusCode) else {
+        let text = String(data: data, encoding: .utf8) ?? ""
+        // CompleteMultipartUpload sends its 200 before it has assembled the object, to
+        // keep the connection alive, and then reports a failure in the body.
+        let failedAfterAll = mayFailWithSuccessStatus && S3ErrorXMLParser.element("Error", in: text) != nil
+        guard (200..<300).contains(http.statusCode), !failedAfterAll else {
             throw Self.failure(
                 status: http.statusCode,
-                body: String(data: data, encoding: .utf8) ?? "",
+                body: text,
                 bucket: bucket,
                 response: http,
                 signedRegion: endpoint.region

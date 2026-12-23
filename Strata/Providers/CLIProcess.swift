@@ -62,6 +62,9 @@ enum CLIProcess {
         let stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr
+        // Nobody can answer a prompt here, so a CLI that asks gets end-of-file and
+        // fails, rather than waiting out the timeout.
+        process.standardInput = FileHandle.nullDevice
         let collected = OutputBuffers()
         stdout.fileHandleForReading.readabilityHandler = { collected.receive($0.availableData, stream: .out, handle: $0) }
         stderr.fileHandleForReading.readabilityHandler = { collected.receive($0.availableData, stream: .err, handle: $0) }
@@ -88,13 +91,13 @@ enum CLIProcess {
                 let first = try await group.next()!
                 group.cancelAll()
                 guard let status = first else {
-                    process.terminate()
+                    stop(process)
                     throw Failure.timedOut(seconds: Int(timeout.components.seconds))
                 }
                 return status
             }
         } onCancel: {
-            process.terminate()
+            stop(process)
         }
 
         // Output can still be in the pipes after exit. Wait for both to reach end of
@@ -112,6 +115,18 @@ enum CLIProcess {
             throw Failure.exited(status: status, message: message?.isEmpty == false ? message! : "exit \(status)")
         }
         return collected.out
+    }
+
+    /// How long a process gets to exit on its own once asked to.
+    private static let terminationGrace: TimeInterval = 2
+
+    /// Asks the process to exit, then insists: one that ignores SIGTERM would
+    /// otherwise keep its caller waiting past any timeout.
+    private static func stop(_ process: Process) {
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + terminationGrace) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 
     /// The app's environment with a PATH a shell would recognise: the binary's own

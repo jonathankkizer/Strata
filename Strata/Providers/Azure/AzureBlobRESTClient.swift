@@ -91,9 +91,6 @@ struct AzureBlobRESTClient: Sendable {
     let downloader: DownloadSession
     let retryPolicy: RetryPolicy
 
-    /// Backstop against a server that never stops returning a NextMarker.
-    private static let maxPages = 1000
-
     init(
         endpoint: AzureStorageEndpoint,
         tokenSource: any AzureTokenSource,
@@ -116,7 +113,6 @@ struct AzureBlobRESTClient: Sendable {
     func listAllContainers() async throws -> [StorageContainer] {
         var results: [StorageContainer] = []
         var marker: String?
-        var page = 0
         repeat {
             var query = [(name: "comp", value: "list")]
             if let marker { query.append((name: "marker", value: marker)) }
@@ -124,10 +120,16 @@ struct AzureBlobRESTClient: Sendable {
             let data = try await get(endpoint.url(query: query))
             let parsed = try ContainerListXMLParser().parse(data)
             results.append(contentsOf: parsed.containers)
-            marker = parsed.nextMarker
-            page += 1
-        } while marker != nil && page < Self.maxPages
+            marker = try Self.advance(from: marker, to: parsed.nextMarker)
+        } while marker != nil
         return results
+    }
+
+    /// The next page's marker. One that doesn't move would loop forever; stopping
+    /// quietly instead would pass off part of a container as all of it.
+    private static func advance(from marker: String?, to next: String?) throws -> String? {
+        if let next, next == marker { throw StorageProviderError.incompleteListing }
+        return next
     }
 
     // MARK: - List Blobs
@@ -143,7 +145,6 @@ struct AzureBlobRESTClient: Sendable {
     ) async throws -> [StorageObject] {
         var results: [StorageObject] = []
         var marker: String?
-        var page = 0
         repeat {
             var query = [
                 (name: "restype", value: "container"),
@@ -157,9 +158,8 @@ struct AzureBlobRESTClient: Sendable {
             let parsed = try BlobListXMLParser().parse(data)
             results.append(contentsOf: parsed.objects)
             await onPage?(parsed.objects)
-            marker = parsed.nextMarker
-            page += 1
-        } while marker != nil && page < Self.maxPages
+            marker = try Self.advance(from: marker, to: parsed.nextMarker)
+        } while marker != nil
         return results
     }
 
@@ -292,7 +292,8 @@ struct AzureBlobRESTClient: Sendable {
         state: UploadResumeState,
         onProgress: (@Sendable (Int64, Int64) -> Void)?
     ) async throws {
-        let total = FileFingerprint(fileURL).map { Int64($0.size) } ?? 0
+        let source = FileFingerprint(fileURL)
+        let total = source.map { Int64($0.size) } ?? 0
         let blockCount = Int((total + Int64(size) - 1) / Int64(size))
 
         let handle = try FileHandle(forReadingFrom: fileURL)
@@ -308,7 +309,11 @@ struct AzureBlobRESTClient: Sendable {
                 continue
             }
             try handle.seek(toOffset: UInt64(offset))
-            guard let chunk = try handle.read(upToCount: size), !chunk.isEmpty else { break }
+            let chunk = try handle.read(upToCount: size) ?? Data()
+            guard Int64(chunk.count) == min(Int64(size), total - offset) else {
+                state.reset()
+                throw StorageProviderError.sourceChanged
+            }
 
             // base64 can contain + / =, which the strict encoding escapes.
             let blockURL = endpoint.url(container: container, key: key, query: [
@@ -320,6 +325,12 @@ struct AzureBlobRESTClient: Sendable {
             let delegate = onProgress.map { UploadProgressDelegate(baseOffset: offset, totalBytes: total, onProgress: $0) }
             _ = try await perform(method: "PUT", url: blockURL, body: .data(chunk), extraHeaders: [:], delegate: delegate)
             state.recordBlock(index)
+        }
+        // Blocks read before and after an edit don't belong to any one version of the
+        // file, so check before making them a blob.
+        guard FileFingerprint(fileURL) == source else {
+            state.reset()
+            throw StorageProviderError.sourceChanged
         }
         // An empty file still needs one commit with zero blocks.
 

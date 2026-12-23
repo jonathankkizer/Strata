@@ -555,20 +555,25 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         isApplyingSort = true
         tableView.sortDescriptors = [NSSortDescriptor(key: sort.key.rawValue, ascending: sort.ascending)]
         isApplyingSort = false
-        sortItems()
-        tableView.reloadData()
+        resort()
     }
 
-    private func sortItems() {
+    /// Reorders the rows, keeping the same objects selected. The table remembers row
+    /// numbers, so without this the selection — what Delete and Download act on — would
+    /// move to whichever objects landed on those rows.
+    private func resort() {
+        let selected = Set(selectedObjects().map(\.key))
         let sort = currentSort
         loaded.sort { sort.areInOrder($0, $1) }
         refreshVisibleItems()
+        tableView.reloadData()
+        selectRows(withKeys: selected)
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
-        sortItems()
-        tableView.reloadData()
-        if !isApplyingSort { onSortChange?(currentSort) }
+        guard !isApplyingSort else { return }   // `applySort` does it, once
+        resort()
+        onSortChange?(currentSort)
     }
 
     // MARK: - NSTableViewDataSource / Delegate

@@ -71,6 +71,10 @@ final class DownloadSession: NSObject, @unchecked Sendable {
                 if let resume { resumeStates[task.taskIdentifier] = resume }
                 lock.unlock()
                 task.resume()
+                // Cancelled before the continuation was in the table: the delegate may
+                // already have reported it to nobody, and this would never return.
+                // `finish` does nothing if it has been called for this task before.
+                if Task.isCancelled { finish(task.taskIdentifier, with: .failure(CancellationError())) }
             }
         } onCancel: {
             if let resume {
