@@ -34,12 +34,15 @@ final class S3Provider: StorageProvider {
     /// transport; `URLProtocol.registerClass` does not reliably reach `URLSession.shared`.
     private let session: URLSession
     private let regions = BucketRegionCache()
+    /// Set when the keys are for this one alone, and couldn't list it.
+    private let onlyBucket: String?
 
     init(
         profile: String,
         region: String = "us-east-1",
         customHost: URL? = nil,
         serviceName: String? = nil,
+        onlyBucket: String? = nil,
         credentialSource: (any AWSCredentialSource)? = nil,
         session: URLSession = .strataPrivate
     ) {
@@ -49,6 +52,7 @@ final class S3Provider: StorageProvider {
         self.credentialSource = credentialSource
             ?? AWSCLICredentialProvider(configuration: .init(profile: profile))
         self.session = session
+        self.onlyBucket = onlyBucket
     }
 
     /// Kept so existing call sites that only have a display name still compile; the
@@ -60,8 +64,9 @@ final class S3Provider: StorageProvider {
     // MARK: - Reads
 
     func listContainers() async throws -> [StorageContainer] {
+        if let onlyBucket { return [StorageContainer(name: onlyBucket)] }
         // ListBuckets is a global operation — no per-bucket region involved.
-        try await client(for: baseEndpoint).listBuckets()
+        return try await client(for: baseEndpoint).listBuckets()
     }
 
     func listObjects(in container: StorageContainer, prefix: String) async throws -> [StorageObject] {

@@ -2,14 +2,17 @@ import Foundation
 
 /// A place other than AWS that speaks S3's protocol, as saved from the Connect sheet.
 ///
-/// Where it is and which profile to use, never the keys: those stay in `~/.aws`, where
-/// the AWS CLI looks after them.
+/// Where it is and which profile to use, never the keys: those are in the Keychain, or in
+/// `~/.aws` when it uses a profile.
 struct S3Service: Codable, Hashable, Sendable {
     var name: String
     var endpoint: URL
-    var profile: String
+    /// The AWS profile with its keys. Nil when they're in the Keychain.
+    var profile: String?
     /// Most of these services ignore it, but it's part of every signature. `auto` for R2.
     var region: String
+    /// The only bucket its keys are for, when they can't list the rest.
+    var bucket: String?
 
     enum Problem: Error, Equatable {
         case notAnAddress
@@ -57,6 +60,7 @@ struct S3Service: Codable, Hashable, Sendable {
 struct S3ServiceStore {
     private static let key = "S3Services"
     var defaults: UserDefaults = .strata
+    var secrets: any SecretStore = Secrets.shared
 
     var services: [S3Service] {
         guard let data = defaults.data(forKey: Self.key) else { return [] }
@@ -69,7 +73,11 @@ struct S3ServiceStore {
     /// Adds it, or changes the one already saved under its name.
     func save(_ service: S3Service) { write(services.filter { $0.name != service.name } + [service]) }
 
-    func remove(named name: String) { write(services.filter { $0.name != name }) }
+    /// And its keys, if they're Strata's to look after.
+    func remove(named name: String) throws {
+        try secrets.remove(for: ProviderAccount(kind: .s3Compatible, name: name))
+        write(services.filter { $0.name != name })
+    }
 
     private func write(_ services: [S3Service]) {
         if let data = try? JSONEncoder().encode(services) { defaults.set(data, forKey: Self.key) }

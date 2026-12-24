@@ -151,6 +151,8 @@ private class PreferencePaneViewController: NSViewController {
     /// how wide they are; `viewDidLayout` feeds them their real width.
     private var captions: [NSTextField] = []
 
+    private let stack = NSStackView()
+
     /// Subclass hook: the pane's grouped boxes, top to bottom.
     func boxes() -> [NSBox] { [] }
 
@@ -178,24 +180,20 @@ private class PreferencePaneViewController: NSViewController {
         let root = NSView()
         let boxes = boxes()
 
-        let stack = NSStackView(views: boxes)
+        stack.setViews(boxes, in: .top)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
 
-        // Strong enough to measure by, weak enough to give way while the window is
-        // animating from another pane's height to this one's.
-        let bottom = stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20)
-        bottom.priority = .init(490)
-
+        // Nothing holds the bottom: the stack is as tall as what's in it, whatever height
+        // the window is on its way from, and that's what the window is measured by.
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(equalToConstant: Self.windowWidth),
             stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            bottom,
         ] + boxes.map { $0.widthAnchor.constraint(equalTo: stack.widthAnchor) })
         view = root
 
@@ -204,7 +202,7 @@ private class PreferencePaneViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        if syncCaptionWrapWidths() {
+        if syncCaptionWrapWidths() || abs(stack.frame.height + 40 - preferredContentSize.height) > 0.5 {
             updatePreferredContentSize()
         }
     }
@@ -227,7 +225,7 @@ private class PreferencePaneViewController: NSViewController {
         view.layoutSubtreeIfNeeded()
         syncCaptionWrapWidths()
         view.layoutSubtreeIfNeeded()
-        preferredContentSize = NSSize(width: Self.windowWidth, height: view.fittingSize.height)
+        preferredContentSize = NSSize(width: Self.windowWidth, height: stack.frame.height + 40)
     }
 
     // MARK: - Building blocks
@@ -267,8 +265,8 @@ private class PreferencePaneViewController: NSViewController {
     func makeBox(titled title: String, content: [NSView]) -> NSBox {
         let group = NSStackView(views: content)
         group.orientation = .vertical
-        // `.width` (not `.leading`) so each row spans the box and the wrapping
-        // captions inside them get a width to wrap against.
+        // Each row spans the box, so the wrapping captions inside them get a width to
+        // wrap against. `.width` alone lets a row of controls shrink to fit instead.
         group.alignment = .width
         group.spacing = 10
         group.translatesAutoresizingMaskIntoConstraints = false
@@ -283,7 +281,7 @@ private class PreferencePaneViewController: NSViewController {
             group.bottomAnchor.constraint(equalTo: boxContent.bottomAnchor, constant: -10),
             group.leadingAnchor.constraint(equalTo: boxContent.leadingAnchor, constant: 8),
             group.trailingAnchor.constraint(equalTo: boxContent.trailingAnchor, constant: -8),
-        ])
+        ] + content.map { $0.widthAnchor.constraint(equalTo: group.widthAnchor) })
         return box
     }
 }
@@ -316,7 +314,7 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
             setting(checkbox, caption:
                 String(localized: """
                     Each window and tab goes back to the account and folder it was showing. \
-                    Credentials are never stored; Strata asks the Azure or AWS CLI each time.
+                    Signing in is up to the Azure and AWS CLIs; keys you enter stay in your Keychain.
                     """)
             ),
             setting(welcomeCheckbox, caption:
@@ -443,10 +441,10 @@ private final class GeneralPreferencesViewController: PreferencePaneViewControll
 
 // MARK: - Accounts pane
 
-/// Where the Azure and AWS CLIs are. Strata finds them by itself in the usual places,
-/// so this is only for an install it can't find — and it shows what it found, so
-/// "which `az` is Strata using?" has an answer.
-private final class AccountsPreferencesViewController: PreferencePaneViewController {
+/// The accounts with keys in the Keychain, and where the Azure and AWS CLIs are. Strata
+/// finds those by itself in the usual places, so their fields are only for an install it
+/// can't find — and it shows what it found, so "which `az` is Strata using?" has an answer.
+private final class AccountsPreferencesViewController: PreferencePaneViewController, NSTableViewDataSource, NSTableViewDelegate {
 
     private struct Tool {
         let name: String
@@ -488,7 +486,9 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             let row = NSStackView(views: [label, field, choose])
             row.orientation = .horizontal
             row.alignment = .firstBaseline
+            row.distribution = .fill
             row.spacing = 8
+            field.setContentHuggingPriority(.init(1), for: .horizontal)
 
             let status = NSTextField(labelWithString: String(localized: "Looking\u{2026}"))
             status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -502,6 +502,7 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
             group.orientation = .vertical
             group.alignment = .width
             group.spacing = 4
+            for part in [row, statusRow] { part.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true }
             rows.append(group)
         }
         let caption = NSTextField(wrappingLabelWithString:
@@ -513,11 +514,85 @@ private final class AccountsPreferencesViewController: PreferencePaneViewControl
         caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         caption.textColor = .secondaryLabelColor
         rows.append(caption)
-        return [makeBox(titled: String(localized: "Command-Line Tools"), content: rows)]
+        return [makeSavedBox(), makeBox(titled: String(localized: "Command-Line Tools"), content: rows)]
+    }
+
+    // MARK: - Saved keys
+
+    private var saved: [(account: ProviderAccount, detail: String)] = []
+    private let savedTable = KeyNavTableView()
+    private let forgetButton = NSButton(title: String(localized: "Forget\u{2026}"), target: nil, action: nil)
+
+    private func makeSavedBox() -> NSBox {
+        for identifier in ["name", "detail"] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
+            column.title = identifier == "name" ? String(localized: "Account") : String(localized: "Kind")
+            column.width = identifier == "name" ? 170 : 250
+            savedTable.addTableColumn(column)
+        }
+        savedTable.style = .fullWidth
+        savedTable.rowHeight = 22
+        savedTable.dataSource = self
+        savedTable.delegate = self
+        savedTable.setAccessibilityLabel(String(localized: "Saved Keys"))
+        let scroll = NSScrollView()
+        scroll.documentView = savedTable
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        scroll.heightAnchor.constraint(equalToConstant: 118).isActive = true
+
+        forgetButton.bezelStyle = .rounded
+        forgetButton.target = self
+        forgetButton.action = #selector(forget(_:))
+        let caption = NSTextField(wrappingLabelWithString: String(localized: "Their keys are in your Keychain. Add one with Go \u{25B8} Connect to Storage Account\u{2026}"))
+        caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        caption.textColor = .secondaryLabelColor
+        caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let footer = NSStackView(views: [caption, NSView(), forgetButton])
+        footer.alignment = .firstBaseline
+        return makeBox(titled: String(localized: "Saved Keys"), content: [scroll, footer])
+    }
+
+    private func reloadSaved() {
+        saved = SavedAccountStore().accounts.map { ($0.account, $0.account.kind.displayName + " \u{00B7} " + $0.detail) }
+            + S3ServiceStore().services.filter { $0.profile == nil }.map {
+                (ProviderAccount(kind: .s3Compatible, name: $0.name), ConnectableAccount(service: $0).detail)
+            }
+        savedTable.reloadData()
+        forgetButton.isEnabled = false
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { saved.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let isName = tableColumn?.identifier.rawValue == "name"
+        let label = NSTextField(labelWithString: isName ? saved[row].account.name : saved[row].detail)
+        label.lineBreakMode = .byTruncatingTail
+        label.textColor = isName ? .labelColor : .secondaryLabelColor
+        label.toolTip = label.stringValue
+        let cell = NSTableCellView()
+        cell.textField = label
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { forgetButton.isEnabled = savedTable.selectedRow >= 0 }
+
+    @objc private func forget(_ sender: Any?) {
+        guard let window = view.window, saved.indices.contains(savedTable.selectedRow) else { return }
+        SavedKeys.confirmForgetting(saved[savedTable.selectedRow].account, in: window) { [weak self] in self?.reloadSaved() }
     }
 
     override func viewWillAppear() {
         super.viewWillAppear()
+        reloadSaved()
         for (index, tool) in tools.enumerated() {
             fields[index].stringValue = tool.get() ?? ""
         }

@@ -239,6 +239,19 @@ struct InterfaceRemainingTests {
         #expect(window.frame.height < height)
     }
 
+    @Test("Every Settings pane shows all of itself", arguments: ["general", "accounts", "updates"])
+    func settingsHeight(pane: String) throws {
+        let before = StrataDefaults.preferencesPane
+        defer { StrataDefaults.preferencesPane = before }
+        let settings = PreferencesWindowController()
+        for other in ["general", "accounts", "updates", pane] { settings.switchPane(other) }
+        let view = try #require(settings.window?.contentView)
+        view.layoutSubtreeIfNeeded()
+        let content = try #require(view.subviews.first)
+        #expect(content.frame.height > 100)
+        #expect(abs(view.bounds.height - content.frame.height - 40) < 1)
+    }
+
     @Test("A CLI path that leads nowhere says so, and what's used instead")
     func cliPath() {
         #expect(CLIPathStatus(typed: nil, found: "/x/az") == CLIPathStatus(typed: "/x/az", found: "/x/az"))

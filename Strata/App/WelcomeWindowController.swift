@@ -140,7 +140,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
             String(localized: """
                 Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, \
                 using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, \
-                so anything signed in there works here. Strata never stores your credentials.
+                so anything signed in there works here. Keys you enter yourself are kept in your Keychain.
                 """)
         )
         signInNote.font = .systemFont(ofSize: 11)

@@ -35,6 +35,8 @@ enum SignIn: Hashable, Sendable {
 
     /// The sign-in an account uses, whether or not it needs doing again.
     static func usual(for kind: ProviderKind, name: String?) -> SignIn? {
+        // Opened with a key, so there's nobody to sign in.
+        if let name, SavedAccountStore()[ProviderAccount(kind: kind, name: name)] != nil { return nil }
         switch kind {
         case .azureBlob:
             return .azure(AzureSignInHint(tenant: name.flatMap(AzureDirectoryStore().directory(for:))?.tenant))

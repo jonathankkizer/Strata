@@ -54,10 +54,19 @@ final class ConnectAccountViewController: NSViewController {
     private let manualHint = NSTextField(labelWithString: " ")
 
     // Bottom buttons
-    /// Adds an S3-compatible service, which nothing can list.
-    private let addServiceButton = NSButton(title: "", target: nil, action: nil)
-    private var serviceForm: S3ServiceFormView?
+    /// Leads to the form, for what no sign-in can list.
+    private let addButton = NSButton(title: "", target: nil, action: nil)
+    /// Signs in to Azure as somebody else as well, or to another directory.
+    private let signInButton = NSButton(title: String(localized: "Sign In\u{2026}"), target: nil, action: nil)
+    private(set) var form: AccountFormView?
+    /// An account being given a new key, rather than one being added.
+    private let editing: ProviderAccount?
     private let services: S3ServiceStore
+    private let saved: SavedAccountStore
+    /// Replaceable in tests.
+    var checkEntry: (AccountEntry) async throws -> Void = { try await $0.check() }
+    private var checking: Task<Void, Never>?
+    private let checkingSpinner = NSProgressIndicator()
     private let profileNames: () -> [String]
 
     private let cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
@@ -87,13 +96,17 @@ final class ConnectAccountViewController: NSViewController {
 
     init(loader: @escaping AccountLoader,
          initialKind: ProviderKind = .azureBlob,
+         editing: ProviderAccount? = nil,
          services: S3ServiceStore = S3ServiceStore(),
+         saved: SavedAccountStore = SavedAccountStore(),
          profileNames: @escaping () -> [String] = { AWSConfigFile.profilesOnDisk().map(\.name) },
          onConnect: @escaping (ProviderAccount) -> Void,
          onCancel: @escaping () -> Void) {
         self.loader = loader
-        self.selectedKind = initialKind
+        self.selectedKind = editing?.kind ?? initialKind
+        self.editing = editing
         self.services = services
+        self.saved = saved
         self.profileNames = profileNames
         self.onConnect = onConnect
         self.onCancel = onCancel
@@ -108,11 +121,13 @@ final class ConnectAccountViewController: NSViewController {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 420))
 
         // Title
-        let titleLabel = NSTextField(labelWithString: String(localized: "Connect to Storage"))
+        let titleLabel = NSTextField(labelWithString: editing.map { String(localized: "Update the Key for \u{201C}\($0.name)\u{201D}") } ?? String(localized: "Connect to Storage"))
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let subtitleLabel = NSTextField(labelWithString: String(localized: "Choose an account from a provider you\u{2019}re signed in to."))
+        let subtitleLabel = NSTextField(labelWithString: editing == nil
+            ? String(localized: "Choose an account you\u{2019}re signed in to, or add one with a key.")
+            : String(localized: "The old one is replaced once the new one works."))
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -123,6 +138,7 @@ final class ConnectAccountViewController: NSViewController {
         }
         providerControl.trackingMode = .selectOne
         providerControl.selectedSegment = Self.orderedKinds.firstIndex(of: selectedKind) ?? 0
+        providerControl.isEnabled = editing == nil
         providerControl.target = self
         providerControl.action = #selector(providerChanged)
         providerControl.setAccessibilityLabel(String(localized: "Storage provider"))
@@ -165,6 +181,7 @@ final class ConnectAccountViewController: NSViewController {
         cancelButton.action = #selector(cancelClicked)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
+        if editing != nil { connectButton.title = String(localized: "Update") }
         connectButton.bezelStyle = .rounded
         connectButton.keyEquivalent = "\r"
         connectButton.target = self
@@ -187,12 +204,18 @@ final class ConnectAccountViewController: NSViewController {
         view.addSubview(footerSep)
         view.addSubview(buttonRow)
 
-        addServiceButton.bezelStyle = .rounded
-        addServiceButton.target = self
-        addServiceButton.action = #selector(addService(_:))
-        addServiceButton.isHidden = true
-        addServiceButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(addServiceButton)
+        addButton.target = self
+        addButton.action = #selector(showForm(_:))
+        signInButton.target = self
+        signInButton.action = #selector(signIn(_:))
+        checkingSpinner.style = .spinning
+        checkingSpinner.controlSize = .small
+        checkingSpinner.isDisplayedWhenStopped = false
+        for button in [signInButton, addButton] { button.bezelStyle = .rounded }
+        let leftRow = NSStackView(views: [signInButton, addButton, checkingSpinner])
+        leftRow.spacing = 8
+        leftRow.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(leftRow)
 
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
@@ -227,8 +250,8 @@ final class ConnectAccountViewController: NSViewController {
             footerSep.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footerSep.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
-            addServiceButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            addServiceButton.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor),
+            leftRow.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            leftRow.centerYAnchor.constraint(equalTo: buttonRow.centerYAnchor),
 
             buttonRow.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             buttonRow.topAnchor.constraint(equalTo: footerSep.bottomAnchor, constant: 12),
@@ -365,8 +388,10 @@ final class ConnectAccountViewController: NSViewController {
 
     private func applyState(_ newState: State) {
         state = newState
-        addServiceButton.isHidden = true
+        addButton.isHidden = true
+        signInButton.isHidden = true
         manualField.isHidden = false
+        form = nil
 
         // Remove any current body child
         bodyContainer.subviews.forEach { $0.removeFromSuperview() }
@@ -382,19 +407,10 @@ final class ConnectAccountViewController: NSViewController {
 
         case .list:
             spinner.stopAnimation(nil)
-            switch selectedKind {
-            case .s3Compatible:
-                // A name alone says nothing about where such a service is.
-                manualField.isHidden = true
-                addServiceButton.title = String(localized: "Add Service\u{2026}")
-                addServiceButton.isHidden = false
-            case .azureBlob:
-                // For accounts that belong to somebody else, or to another directory.
-                addServiceButton.title = String(localized: "Sign In\u{2026}")
-                addServiceButton.isHidden = false
-            case .s3:
-                break
-            }
+            // A name alone says nothing about where such a service is.
+            manualField.isHidden = selectedKind == .s3Compatible
+            signInButton.isHidden = selectedKind != .azureBlob
+            showAddButton()
             embed(listStack, in: bodyContainer, height: Self.listBodyHeight)
             view.window?.makeFirstResponder(searchField)
 
@@ -415,21 +431,39 @@ final class ConnectAccountViewController: NSViewController {
                 remedyButton.title = String(localized: "Get the \(kind == .azureBlob ? "Azure" : "AWS") CLI\u{2026}")
             case nil: break
             }
+            showAddButton()
             embed(fallbackStack, in: bodyContainer, height: Self.listBodyHeight)
             view.window?.makeFirstResponder(remedy == nil ? manualField : remedyButton)
 
         case .form:
             spinner.stopAnimation(nil)
             manualField.isHidden = true
-            let form = S3ServiceFormView(profiles: profileNames(), taken: Set(services.services.map(\.name)))
+            let form = makeForm()
             form.translatesAutoresizingMaskIntoConstraints = false
             form.onChange = { [weak self] in self?.updateConnectEnabled() }
-            serviceForm = form
-            embed(form, in: bodyContainer, height: Self.listBodyHeight)
-            view.window?.makeFirstResponder(form.nameField)
+            self.form = form
+            embed(form, in: bodyContainer, height: form.height)
+            if let field = form.firstField { view.window?.makeFirstResponder(field) }
         }
 
         updateConnectEnabled()
+    }
+
+    private func makeForm() -> AccountFormView {
+        switch selectedKind {
+        case .azureBlob: AzureKeyFormView(store: saved, editing: editing)
+        case .s3: S3KeyFormView(store: saved, profiles: Set(profileNames()), editing: editing)
+        case .s3Compatible: S3ServiceFormView(store: services, profiles: profileNames(), editing: editing.flatMap { services.service(named: $0.name) })
+        }
+    }
+
+    private func showAddButton() {
+        addButton.title = switch selectedKind {
+        case .azureBlob: String(localized: "Use a Key\u{2026}")
+        case .s3: String(localized: "Use Access Keys\u{2026}")
+        case .s3Compatible: String(localized: "Add Service\u{2026}")
+        }
+        addButton.isHidden = false
     }
 
     private func embed(_ child: NSView, in parent: NSView, height: CGFloat) {
@@ -455,7 +489,7 @@ final class ConnectAccountViewController: NSViewController {
         super.viewDidAppear()
         guard !hasStartedLoad else { return }
         hasStartedLoad = true
-        reload()
+        if editing == nil { reload() } else { applyState(.form) }
     }
 
     @objc private func providerChanged() {
@@ -463,6 +497,7 @@ final class ConnectAccountViewController: NSViewController {
         guard index >= 0, index < Self.orderedKinds.count else { return }
         let kind = Self.orderedKinds[index]
         guard kind != selectedKind else { return }
+        stopChecking()
         selectedKind = kind
         searchField.stringValue = ""
         manualField.stringValue = ""
@@ -619,7 +654,7 @@ final class ConnectAccountViewController: NSViewController {
             let hasSelection = tableView.selectedRow >= 0
             connectButton.isEnabled = hasSelection || manualEntryName() != nil
         case .form:
-            connectButton.isEnabled = serviceForm?.service != nil
+            connectButton.isEnabled = checking == nil && form?.entry != nil
         }
     }
 
@@ -642,24 +677,85 @@ final class ConnectAccountViewController: NSViewController {
         return text
     }
 
-    @objc private func addService(_ sender: Any?) {
-        if selectedKind == .azureBlob { begin(.azure(AzureSignInHint())) } else { applyState(.form) }
+    @objc private func signIn(_ sender: Any?) { begin(.azure(AzureSignInHint())) }
+
+    @objc private func showForm(_ sender: Any?) { applyState(.form) }
+
+    /// Forgets a saved account and its key. What's stored in it isn't touched.
+    @objc private func forget(_ sender: Any?) {
+        let row = tableView.clickedRow
+        guard filteredAccounts.indices.contains(row), let window = view.window else { return }
+        let account = ProviderAccount(kind: selectedKind, name: filteredAccounts[row].name)
+        SavedKeys.confirmForgetting(account, in: window, saved: saved, services: services) { [weak self] in self?.reload() }
     }
 
-    /// Forgets a saved service. What's stored in it isn't touched.
-    @objc private func removeService(_ sender: Any?) {
+    @objc private func edit(_ sender: Any?) {
         let row = tableView.clickedRow
         guard filteredAccounts.indices.contains(row) else { return }
-        services.remove(named: filteredAccounts[row].name)
-        reload()
+        let sheet = ConnectAccountViewController(
+            loader: loader, editing: ProviderAccount(kind: selectedKind, name: filteredAccounts[row].name), services: services, saved: saved,
+            profileNames: profileNames, onConnect: { [weak self] _ in self?.reload() }, onCancel: {}
+        )
+        presentAsSheet(sheet)
+    }
+
+    /// Finds out whether what's been typed works before keeping it, so that a mistyped key
+    /// is put right here rather than turning up in the browser.
+    private func connect(with entry: AccountEntry) {
+        guard checking == nil, let form else { return }
+        form.setEnabled(false)
+        checkingSpinner.startAnimation(nil)
+        checking = Task { [weak self, checkEntry] in
+            var refusal: String?
+            do {
+                try await checkEntry(entry)
+                guard !Task.isCancelled else { return }
+                try entry.save()
+            } catch {
+                guard !Task.isCancelled else { return }
+                refusal = Self.refusal(for: error, entry: entry)
+            }
+            guard let self else { return }
+            self.stopChecking()
+            if let refusal {
+                form.setEnabled(true)
+                form.refuse(refusal)
+                self.updateConnectEnabled()
+            } else {
+                self.onConnect(entry.account)
+                self.dismiss(nil)
+            }
+        }
+        updateConnectEnabled()
+    }
+
+    private func stopChecking() {
+        checking?.cancel()
+        checking = nil
+        checkingSpinner.stopAnimation(nil)
+    }
+
+    private static func refusal(for error: any Error, entry: AccountEntry) -> String {
+        switch error {
+        case SavedKeyError.notAllowed where entry.container == nil:
+            entry.account.kind == .azureBlob
+                ? String(localized: "This key can\u{2019}t list containers. If it\u{2019}s for one of them, enter which.")
+                : String(localized: "These keys can\u{2019}t list buckets. If they\u{2019}re for one of them, enter which.")
+        case SavedKeyError.refused:
+            String(localized: "\(entry.account.kind.displayName) didn\u{2019}t accept that. Check it was copied whole.")
+        default:
+            StorageErrorText.message(for: error, kind: entry.account.kind).summary
+        }
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        stopChecking()
     }
 
     @objc private func connectClicked() {
         if case .form = state {
-            guard let service = serviceForm?.service else { return }
-            services.save(service)
-            onConnect(ProviderAccount(kind: .s3Compatible, name: service.name))
-            dismiss(nil)
+            if let entry = form?.entry { connect(with: entry) }
             return
         }
         guard let name = resolvedAccountName() else { return }
@@ -739,8 +835,9 @@ extension ConnectAccountViewController: NSTableViewDataSource, NSTableViewDelega
 extension ConnectAccountViewController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard selectedKind == .s3Compatible, tableView.clickedRow >= 0 else { return }
-        menu.addItem(withTitle: String(localized: "Forget Service"), action: #selector(removeService(_:)), keyEquivalent: "").target = self
+        guard filteredAccounts.indices.contains(tableView.clickedRow), filteredAccounts[tableView.clickedRow].isSaved else { return }
+        menu.addItem(withTitle: String(localized: "Edit\u{2026}"), action: #selector(edit(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "Forget\u{2026}"), action: #selector(forget(_:)), keyEquivalent: "").target = self
     }
 }
 

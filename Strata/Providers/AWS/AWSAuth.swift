@@ -27,10 +27,13 @@ protocol AWSCredentialSource: Sendable {
     /// The same, unless what's cached was fetched after `date`, and so wasn't what was
     /// refused.
     func invalidate(issuedBefore date: Date) async
+    /// The same failure in terms of what was used.
+    func explain(_ error: any Error) -> any Error
 }
 
 extension AWSCredentialSource {
     func invalidate() async {}
+    func explain(_ error: any Error) -> any Error { error }
     func invalidate(issuedBefore date: Date) async { await invalidate() }
 }
 

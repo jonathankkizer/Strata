@@ -194,12 +194,12 @@ struct S3ServiceTests {
     @Test("Services are remembered by name, and a forgotten one never reaches AWS")
     func store() throws {
         try withScratchDefaults { defaults in
-            let store = S3ServiceStore(defaults: defaults)
+            let store = S3ServiceStore(defaults: defaults, secrets: MemorySecretStore())
             let nas = S3Service(name: "NAS", endpoint: URL(string: "http://nas.local:9000")!, profile: "nas", region: "us-east-1")
             store.save(nas)
             store.save(S3Service(name: "Attic", endpoint: nas.endpoint, profile: "nas", region: "auto"))
             #expect(store.services.map(\.name) == ["Attic", "NAS"])
-            store.remove(named: "Attic")
+            try store.remove(named: "Attic")
             #expect(store.services == [nas])
             let orphan = ProviderFactory.make(for: ProviderAccount(kind: .s3Compatible, name: "gone"))
             #expect(orphan.kind == .s3Compatible && orphan.displayName == "gone")

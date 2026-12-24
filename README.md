@@ -33,7 +33,7 @@ uploads predict whether they'll emit `s3:ObjectCreated:Put` or
 account will keep what you delete.
 
 **Services compatible with S3** (MinIO, R2, Backblaze and the like) connect by address,
-signing in with an AWS CLI profile.
+with access keys or an AWS CLI profile.
 
 **Objects can be managed in place.** New Folder, Rename (Return), folder downloads,
 temporary links, and copies between folders, buckets and accounts by copy and paste or
@@ -44,6 +44,11 @@ account.
 starts them: Sign In… opens the browser and carries on by itself afterwards. An Azure
 account stays with the sign-in that opened it, whatever `az` has selected since, and the
 Connect sheet lists accounts from every directory `az` is signed in to.
+
+**Or use a key, with no CLI at all.** An Azure account key, SAS or connection string, or
+S3 access keys, can be pasted into the Connect sheet. Strata tries it before saving it, and
+keeps the secret in the login Keychain, never in its preferences. Go ▸ Update Key… replaces
+one that's been rotated, and Settings ▸ Accounts lists them all and forgets them.
 
 See [`ROADMAP.md`](ROADMAP.md) for the backlog and [`TODO.md`](TODO.md) for the
 defects and polish items from the September 2026 review.

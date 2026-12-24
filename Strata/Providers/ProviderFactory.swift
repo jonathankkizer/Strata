@@ -8,9 +8,15 @@ import Foundation
 /// which meant the browse surface could only ever talk to Azure.
 enum ProviderFactory {
 
-    static func make(for account: ProviderAccount) -> any StorageProvider {
+    static func make(for account: ProviderAccount, saved: SavedAccountStore = SavedAccountStore()) -> any StorageProvider {
         switch account.kind {
         case .azureBlob:
+            if let known = saved[account] {
+                return AzureBlobProvider(
+                    endpoint: AzureStorageEndpoint(account: account.name),
+                    secret: SavedSecret(account: account, store: saved.secrets), container: known.container
+                )
+            }
             return AzureBlobProvider(
                 displayName: account.name,
                 endpoint: AzureStorageEndpoint(account: account.name),
@@ -19,6 +25,12 @@ enum ProviderFactory {
                 ))
             )
         case .s3:
+            if let known = saved[account] {
+                return S3Provider(
+                    profile: account.name, region: known.region ?? "us-east-1", onlyBucket: known.container,
+                    credentialSource: SavedAWSKeys(secret: SavedSecret(account: account, store: saved.secrets))
+                )
+            }
             // The profile's own `region` is the starting point; buckets living
             // elsewhere are discovered and remembered by the provider on first use.
             let profile = AWSConfigFile.profilesOnDisk().first { $0.name == account.name }
@@ -38,7 +50,11 @@ enum ProviderFactory {
                 profile: service?.profile ?? account.name,
                 region: service?.region ?? "us-east-1",
                 customHost: service?.endpoint ?? URL(string: "https://unknown-service.invalid")!,
-                serviceName: account.name
+                serviceName: account.name,
+                onlyBucket: service?.bucket,
+                // Its keys, unless a profile has them.
+                credentialSource: service.map { $0.profile == nil } == true
+                    ? SavedAWSKeys(secret: SavedSecret(account: account, store: saved.secrets)) : nil
             )
         }
     }

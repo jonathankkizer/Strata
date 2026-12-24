@@ -51,7 +51,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     private let quickLook = QuickLookController()
     private var hasAttemptedReconnect = false
     /// Replaceable in tests.
-    var makeProvider: (ProviderAccount) -> any StorageProvider = ProviderFactory.make(for:)
+    var makeProvider: (ProviderAccount) -> any StorageProvider = { ProviderFactory.make(for: $0) }
     /// A tab from the saved session, to reopen when this window first appears
     /// instead of the single "last account" reconnect.
     private var pendingSessionTab: BrowserSession.Tab?
@@ -171,19 +171,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     @objc func connectStorageAccount(_ sender: Any?) {
         let picker = ConnectAccountViewController(
-            loader: { kind in
-                switch kind {
-                case .azureBlob:
-                    return ConnectableAccountList(azure: try await AzureSignIns.storageAccounts())
-                case .s3:
-                    // Profiles come off disk, so this is effectively instant — but it
-                    // stays async because the Azure side isn't and the picker shouldn't
-                    // care which it's asking.
-                    return ConnectableAccountList(AWSConfigFile.profilesOnDisk().map(ConnectableAccount.init(awsProfile:)))
-                case .s3Compatible:
-                    return ConnectableAccountList(S3ServiceStore().services.map(ConnectableAccount.init(service:)))
-                }
-            },
+            loader: { try await ConnectableAccountList.load($0) },
             // Opens on whichever provider this window is already connected to, so
             // reconnecting elsewhere in the same cloud doesn't start with a switch.
             initialKind: account?.kind ?? .azureBlob,
@@ -206,6 +194,18 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
 
     private func signIn(for pane: BrowserPane) -> SignIn? {
         pane.neededSignIn ?? pane.account.flatMap { SignIn.usual(for: $0.kind, name: $0.name) }
+    }
+
+    /// Puts in another key for the active pane's account.
+    @objc func updateKey(_ sender: Any?) {
+        guard let account, SavedKeys.isEditable(account) else { return }
+        let pane = activePane
+        presentAsSheet(ConnectAccountViewController(
+            loader: { try await ConnectableAccountList.load($0) }, editing: account,
+            onConnect: { [weak self] _ in
+                if pane.account == account { self?.reconnect(pane) }
+            }, onCancel: {}
+        ))
     }
 
     /// Whoever was waiting for a sign-in can go ahead, in this window or any other.
@@ -359,6 +359,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return true
         case #selector(signInAgain(_:)):
             return signIn(for: activePane) != nil
+        case #selector(updateKey(_:)):
+            return account.map { SavedKeys.isEditable($0) } ?? false
         case #selector(goBack(_:)):
             return activePane.history.canGoBack
         case #selector(goForward(_:)):
@@ -1064,10 +1066,10 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                 guard token == pane.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
                 pane.neededSignIn = SignIn.offered(for: error, kind: account.kind, name: account.name)
-                let signsIn = pane.neededSignIn != nil
+                let action = MessageAction.after(error, account: account)
                 content.showMessage(
-                    String(localized: "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(signsIn ? message.summary : message.full)"),
-                    action: signsIn ? .signIn : .tryAgain
+                    String(localized: "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(action == .tryAgain ? message.full : message.summary)"),
+                    action: action
                 )
             }
         }

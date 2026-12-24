@@ -43,7 +43,7 @@ extension AzureBlobRESTClient {
         let source = try await perform(method: "HEAD", url: sourceURL, body: nil, extraHeaders: [:]).response
         let size = source.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init) ?? 0
 
-        var headers = ["x-ms-copy-source": sourceURL.absoluteString]
+        var headers = ["x-ms-copy-source": try await credential.copySource(sourceURL)]
         // Pinned to the version just looked at, or a copy could be of a later one.
         headers["x-ms-source-if-match"] = source.value(forHTTPHeaderField: "ETag")
         if !replacesExisting { headers["If-None-Match"] = "*" }
@@ -120,6 +120,11 @@ extension AzureBlobRESTClient {
         // fit in seven days.
         let start = now.addingTimeInterval(-5 * 60)
         let expires = min(now.addingTimeInterval(expiresIn), start.addingTimeInterval(Self.longestLink))
+        if let saved = credential as? AzureSavedKey {
+            guard case .azureKey(let accountKey) = try await saved.secret.value() else { throw SavedKeyError.cannotMakeLinks(saved.secret.account) }
+            let query = Self.signedLinkQuery(account: endpoint.account, container: container, key: key, accountKey: accountKey, start: Self.iso(start), expiry: Self.iso(expires))
+            return TemporaryLink(url: endpoint.url(container: container, key: key, query: query), expires: expires)
+        }
         let body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><KeyInfo><Start>\(Self.iso(start))</Start><Expiry>\(Self.iso(expires))</Expiry></KeyInfo>"
         let data = try await perform(
             method: "POST",
@@ -138,6 +143,20 @@ extension AzureBlobRESTClient {
     /// The layout Azure signs changes between versions, so the link names the one this is
     /// written for rather than whatever `apiVersion` moves on to.
     static let linkVersion = "2021-12-02"
+
+    /// The same link signed with the account key itself.
+    static func signedLinkQuery(account: String, container: String, key: String, accountKey: String, start: String, expiry: String) -> [(name: String, value: String)] {
+        let fields = [
+            "r", start, expiry, "/blob/\(account)/\(container)/\(key)",
+            "", "", "https", linkVersion, "b",
+            "", "",                 // snapshot, encryption scope
+            "", "", "", "", "",     // response header overrides
+        ]
+        return [
+            ("st", start), ("se", expiry), ("sp", "r"), ("spr", "https"), ("sv", linkVersion), ("sr", "b"),
+            ("sig", AzureSavedKey.signature(fields.joined(separator: "\n"), key: accountKey)),
+        ]
+    }
 
     /// Read-only, https-only, for one blob.
     static func signedLinkQuery(account: String, container: String, key: String, delegation: DelegationKey, start: String, expiry: String) -> [(name: String, value: String)] {
