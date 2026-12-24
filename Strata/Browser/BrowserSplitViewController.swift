@@ -135,6 +135,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         setBrowseMode(BrowseMode(rawValue: StrataDefaults.browseMode) ?? .list)
 
         NotificationCenter.default.addObserver(self, selector: #selector(transferQueueChanged), name: .transferQueueDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(signedIn(_:)), name: .didSignIn, object: nil)
     }
 
     override func viewDidAppear() {
@@ -169,18 +170,11 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
     // MARK: - Actions
 
     @objc func connectStorageAccount(_ sender: Any?) {
-        // Azure enumerates via the management plane, which is a different token
-        // audience than the blob data plane we browse with.
-        let managementToken = AzureCLITokenProvider(
-            configuration: .init(resource: AzureAuth.managementResource)
-        )
-        let management = AzureManagementClient(tokenSource: managementToken)
-
         let picker = ConnectAccountViewController(
             loader: { kind in
                 switch kind {
                 case .azureBlob:
-                    return ConnectableAccountList(azure: try await management.listAllStorageAccounts())
+                    return ConnectableAccountList(azure: try await AzureSignIns.storageAccounts())
                 case .s3:
                     // Profiles come off disk, so this is effectively instant — but it
                     // stays async because the Azure side isn't and the picker shouldn't
@@ -197,6 +191,32 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             onCancel: {}
         )
         presentAsSheet(picker)
+    }
+
+    /// Signs in to the active pane's account: because it needs it, or to be somebody else.
+    @objc func signInAgain(_ sender: Any?) {
+        guard let account, let signIn = signIn(for: activePane) else { return }
+        let pane = activePane, connection = pane.connectToken
+        presentAsSheet(SignInViewController(signIn, onSignedIn: { [weak self] in
+            // Already on its way if it was waiting for this.
+            guard let self, pane.account == account, pane.connectToken == connection else { return }
+            self.reconnect(pane)
+        }))
+    }
+
+    private func signIn(for pane: BrowserPane) -> SignIn? {
+        pane.neededSignIn ?? pane.account.flatMap { SignIn.usual(for: $0.kind, name: $0.name) }
+    }
+
+    /// Whoever was waiting for a sign-in can go ahead, in this window or any other.
+    @objc private func signedIn(_ notification: Notification) {
+        guard let kind = notification.object as? ProviderKind else { return }
+        for pane in panes where pane.neededSignIn?.kind == kind { reconnect(pane) }
+    }
+
+    private func reconnect(_ pane: BrowserPane) {
+        guard let account = pane.account else { return }
+        connect(account: account, restoring: pane.content.location ?? pane.pendingRestoreLocation, in: pane)
     }
 
     @objc func refreshListing(_ sender: Any?) {
@@ -337,6 +357,8 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             return true
         case #selector(connectStorageAccount(_:)):
             return true
+        case #selector(signInAgain(_:)):
+            return signIn(for: activePane) != nil
         case #selector(goBack(_:)):
             return activePane.history.canGoBack
         case #selector(goForward(_:)):
@@ -987,6 +1009,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
         hasAttemptedReconnect = true
         pendingSessionTab = nil
         pane.pendingRestoreLocation = location
+        pane.neededSignIn = nil
         // The one gate every ingress funnels through — typed, favorited, dragged, or
         // restored. An Azure account name lands in host position of every request
         // URL, so a malformed one must never reach the endpoint (see
@@ -1020,6 +1043,7 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
                 let containers = try await provider.listContainers()
                 guard let self, token == pane.connectToken else { return }
                 pane.containers = containers
+                Self.rememberDirectory(of: account, from: provider)
                 // Which pane is active may have changed since this began.
                 if pane === self.activePane { self.sidebar.setContainers(containers) }
                 // Prefer the container the user was last in; the saved container may
@@ -1039,11 +1063,22 @@ final class BrowserSplitViewController: NSSplitViewController, NSToolbarItemVali
             } catch {
                 guard token == pane.connectToken else { return }
                 let message = StorageErrorText.message(for: error, kind: account.kind)
+                pane.neededSignIn = SignIn.offered(for: error, kind: account.kind, name: account.name)
+                let signsIn = pane.neededSignIn != nil
                 content.showMessage(
-                    String(localized: "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(message.full)"),
-                    canTryAgain: true
+                    String(localized: "Couldn\u{2019}t connect to \u{201C}\(account.name)\u{201D}.\n\n\(signsIn ? message.summary : message.full)"),
+                    action: signsIn ? .signIn : .tryAgain
                 )
             }
+        }
+    }
+
+    /// Ties an Azure account to the sign-in that just opened it, so that selecting another
+    /// in Terminal doesn't lose it.
+    private static func rememberDirectory(of account: ProviderAccount, from provider: any StorageProvider) {
+        guard account.kind == .azureBlob, let azure = provider as? AzureBlobProvider, AzureDirectoryStore().directory(for: account.name) == nil else { return }
+        Task {
+            if let directory = await azure.directory() { AzureDirectoryStore().save(directory, for: account.name) }
         }
     }
 }

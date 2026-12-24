@@ -18,6 +18,8 @@ struct StorageAccountRef: Sendable, Hashable, Identifiable {
     var subscriptionId: String
     var subscriptionName: String
     var isHierarchicalNamespace: Bool
+    /// The sign-in that found it.
+    var directory: AzureDirectory?
 }
 
 /// What could be listed, and how much couldn't: without the second part, a list that's

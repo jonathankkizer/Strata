@@ -898,9 +898,8 @@ final class ColumnBrowserViewController: NSViewController, NSUserInterfaceValida
         return true
     }
 
-    func showMessage(_ text: String, canTryAgain: Bool = false) {
-        show(text, button: canTryAgain
-            ? (String(localized: "Try Again"), #selector(BrowserSplitViewController.refreshListing(_:))) : nil)
+    func showMessage(_ text: String, action: MessageAction? = nil) {
+        show(text, button: action.map { ($0.title, $0.selector) })
     }
 
     func showNoAccount() {

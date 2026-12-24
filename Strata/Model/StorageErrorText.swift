@@ -45,12 +45,12 @@ enum StorageErrorText {
             case .azureBlob:
                 return Message(
                     summary: String(localized: "Azure didn\u{2019}t accept this sign-in."),
-                    suggestion: String(localized: "Run \u{201C}az login\u{201D} in Terminal, using an account in the storage account\u{2019}s tenant, then try again.")
+                    suggestion: String(localized: "Choose Go \u{25B8} Sign In Again\u{2026} and use an account in the storage account\u{2019}s directory.")
                 )
             case .s3:
                 return Message(
                     summary: String(localized: "AWS didn\u{2019}t accept this profile\u{2019}s credentials."),
-                    suggestion: String(localized: "If it\u{2019}s an SSO profile, run \u{201C}aws sso login\u{201D} in Terminal. Otherwise check the keys in ~/.aws/credentials.")
+                    suggestion: String(localized: "Choose Go \u{25B8} Sign In Again\u{2026}, or check the keys in ~/.aws/credentials if it uses those.")
                 )
             case .s3Compatible:
                 return Message(

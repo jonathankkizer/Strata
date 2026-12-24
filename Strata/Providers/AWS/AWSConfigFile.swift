@@ -11,8 +11,12 @@ struct AWSProfile: Sendable, Hashable, Identifiable {
     /// its session expires and is refreshed with `aws sso login` rather than by
     /// editing a file.
     var isSSO: Bool
+    /// True when it uses a console sign-in made with `aws login`.
+    var usesConsoleSignIn = false
     /// True when the profile assumes a role, so the picker can say so.
     var assumesRole: Bool
+    /// The profile whose credentials it assumes the role with.
+    var sourceProfile: String?
     /// `endpoint_url`: set for a profile that's for some other service that speaks S3.
     var endpointURL: URL?
 
@@ -20,6 +24,7 @@ struct AWSProfile: Sendable, Hashable, Identifiable {
     var summary: String {
         var parts: [String] = []
         if isSSO { parts.append("IAM Identity Center") }
+        if usesConsoleSignIn { parts.append(String(localized: "Console sign-in")) }
         if assumesRole { parts.append(String(localized: "assumes a role")) }
         if let host = endpointURL?.host { parts.append(host) }
         if let region { parts.append(region) }
@@ -55,7 +60,9 @@ enum AWSConfigFile {
                 region: section.values["region"],
                 // `sso_session` is the newer spelling; `sso_start_url` the original.
                 isSSO: section.values["sso_session"] != nil || section.values["sso_start_url"] != nil,
+                usesConsoleSignIn: section.values["login_session"] != nil,
                 assumesRole: section.values["role_arn"] != nil,
+                sourceProfile: section.values["source_profile"],
                 endpointURL: section.values["endpoint_url"].flatMap { URL(string: $0) }.flatMap { $0.host == nil ? nil : $0 }
             )
         }
@@ -70,7 +77,8 @@ enum AWSConfigFile {
                     name: name,
                     region: section.values["region"],
                     isSSO: false,
-                    assumesRole: section.values["role_arn"] != nil
+                    assumesRole: section.values["role_arn"] != nil,
+                    sourceProfile: section.values["source_profile"]
                 )
             }
         }
@@ -90,6 +98,18 @@ enum AWSConfigFile {
             configContents: try? String(contentsOf: AWSAuth.configFileURL, encoding: .utf8),
             credentialsContents: try? String(contentsOf: AWSAuth.credentialsFileURL, encoding: .utf8)
         )
+    }
+
+    /// How `name` gets signed in. A role is assumed with another profile's credentials, so
+    /// it's that one's sign-in that runs out.
+    static func signIn(for name: String, in profiles: [AWSProfile]) -> SignIn? {
+        var next: String? = name, visited = Set<String>()
+        while let current = next, visited.insert(current).inserted, let profile = profiles.first(where: { $0.name == current }) {
+            if profile.isSSO { return .awsSSO(profile: current) }
+            if profile.usesConsoleSignIn { return .awsConsole(profile: current) }
+            next = profile.sourceProfile
+        }
+        return nil
     }
 
     // MARK: - INI parsing

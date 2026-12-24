@@ -19,6 +19,9 @@ final class BrowserPane {
     /// A location to land on once the account's containers have loaded.
     var pendingRestoreLocation: BrowserLocation?
 
+    /// What would let this pane connect, if signing in is all that stopped it.
+    var neededSignIn: SignIn?
+
     /// Counts connections, so an account that answers after the pane has moved on to
     /// another can't fill it with its own containers.
     var connectToken = 0

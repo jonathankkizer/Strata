@@ -10,6 +10,7 @@ final class AzureBlobProvider: StorageProvider {
     let endpoint: AzureStorageEndpoint
 
     private let client: AzureBlobRESTClient
+    private let tokenSource: any AzureTokenSource
 
     /// Bearer/Entra calls require this header or the service rejects the token
     /// ("Authentication scheme Bearer is not supported in this version").
@@ -24,12 +25,19 @@ final class AzureBlobProvider: StorageProvider {
     ) {
         self.displayName = displayName
         self.endpoint = endpoint
+        self.tokenSource = tokenSource
         self.client = AzureBlobRESTClient(
             endpoint: endpoint,
             tokenSource: tokenSource,
             apiVersion: apiVersion,
             session: session
         )
+    }
+
+    /// The sign-in that's been used, once one has.
+    func directory() async -> AzureDirectory? {
+        guard let token = try? await tokenSource.token(asOf: Date()), let subscription = token.subscription, let tenant = token.tenant else { return nil }
+        return AzureDirectory(subscription: subscription, tenant: tenant)
     }
 
     func listContainers() async throws -> [StorageContainer] {

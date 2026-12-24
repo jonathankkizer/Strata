@@ -24,10 +24,10 @@ struct StorageErrorTextTests {
         #expect(message.full.contains("Storage Blob Data Reader"))
     }
 
-    @Test("Each cloud's sign-in failure points at its own CLI")
+    @Test("A refused sign-in points at signing in again, on either cloud")
     func unauthorizedByCloud() {
-        #expect(StorageErrorText.message(for: StorageProviderError.unauthorized, kind: .azureBlob).full.contains("az login"))
-        #expect(StorageErrorText.message(for: StorageProviderError.unauthorized, kind: .s3).full.contains("aws sso login"))
+        #expect(StorageErrorText.message(for: StorageProviderError.unauthorized, kind: .azureBlob).full.contains("Sign In Again"))
+        #expect(StorageErrorText.message(for: StorageProviderError.unauthorized, kind: .s3).full.contains("Sign In Again"))
     }
 
     /// Was "Strata.AzureCLIError error 0." — the most common first-run failure.
@@ -40,10 +40,11 @@ struct StorageErrorTextTests {
         #expect(aws.suggestion?.contains("brew install awscli") == true)
     }
 
-    @Test("An expired SSO session names the command for its profile")
+    @Test("An expired SSO session names its profile, and where to sign in")
     func expiredSSO() {
         let message = StorageErrorText.message(for: AWSCLIError.credentialsExpired(profile: "dev"), kind: .s3)
-        #expect(message.suggestion?.contains("aws sso login --profile dev") == true)
+        #expect(message.summary.contains("dev"))
+        #expect(message.suggestion?.contains("Sign In Again") == true)
     }
 
     @Test("The CLI's own explanation is passed through")

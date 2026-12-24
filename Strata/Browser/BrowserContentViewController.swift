@@ -255,12 +255,12 @@ final class BrowserContentViewController: NSViewController {
     }
 
     /// What's shown instead of a folder, in whichever view is chosen.
-    private var message: (text: String, canTryAgain: Bool)?
+    private var message: (text: String, action: MessageAction?)?
 
-    func showMessage(_ text: String, canTryAgain: Bool = false) {
-        message = (text, canTryAgain)
-        list.showMessage(text, canTryAgain: canTryAgain)
-        columns.showMessage(text, canTryAgain: canTryAgain)
+    func showMessage(_ text: String, action: MessageAction? = nil) {
+        message = (text, action)
+        list.showMessage(text, action: action)
+        columns.showMessage(text, action: action)
     }
 
     // MARK: - View
@@ -522,7 +522,7 @@ final class BrowserContentViewController: NSViewController {
             if let location {
                 columns.show(location)
             } else if let message {
-                columns.showMessage(message.text, canTryAgain: message.canTryAgain)
+                columns.showMessage(message.text, action: message.action)
             } else {
                 columns.showNoAccount()
             }

@@ -15,6 +15,8 @@ final class MemoryProvider: StorageProvider, @unchecked Sendable {
     /// writing at the worst moment.
     var afterCopy: (@Sendable (MemoryProvider) -> Void)?
     var refusesDeletes = false
+    /// What connecting fails with, until it's taken away.
+    var refusal: (any Error)?
 
     init(_ buckets: [String: [String: String]], name: String = "acct", kind: ProviderKind = .s3) {
         self.kind = kind
@@ -41,7 +43,10 @@ final class MemoryProvider: StorageProvider, @unchecked Sendable {
         StorageObject(key: key, size: Int64(stored.data.count), contentType: stored.type, etag: "\(stored.version)")
     }
 
-    func listContainers() async throws -> [StorageContainer] { lock.withLock { buckets.keys.sorted().map { StorageContainer(name: $0) } } }
+    func listContainers() async throws -> [StorageContainer] {
+        if let refusal { throw refusal }
+        return lock.withLock { buckets.keys.sorted().map { StorageContainer(name: $0) } }
+    }
     func listObjects(in container: StorageContainer, prefix: String) async throws -> [StorageObject] {
         let all = lock.withLock { buckets[container.name] ?? [:] }
         var folders = Set<String>(), files: [StorageObject] = []
