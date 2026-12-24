@@ -21,8 +21,18 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      # First, since these are the things easiest to forget: something in the changelog
+      # about this version, and the key every copy of Strata checks its updates against.
+      - name: Check the release notes and the update key
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | scripts/check-update-key.sh
+
       # Deliberately before the certificate is imported: a broken tag should fail
-      # here, not part-way through notarizing something nobody should install.
+      # here, not part-way through notarizing something nobody should install. It also
+      # downloads Sparkle, which the build below uses from the same place.
       - name: Run tests
         run: |
           xcodebuild \
@@ -30,12 +40,15 @@ jobs:
             -scheme Strata \
             -configuration Debug \
             -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build \
             test
 
       # Also before the certificate: this runs code from outside the repository, which
       # has no business sharing a machine with an unlocked signing key.
-      - name: Install create-dmg
-        run: brew install create-dmg
+      - name: Install dmgbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --require-hashes -r scripts/dmg/requirements.txt
 
       - name: Import signing certificate
         env:
@@ -79,23 +92,35 @@ jobs:
             OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime" \
             clean build
 
-      # Nothing after the build signs anything.
+      - name: Sign everything inside the app
+        env:
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+        run: scripts/sign-app.sh "$SIGNING_IDENTITY" build/Build/Products/Release/Strata.app
+
+      # Signed itself, as well as what's in it: that's what would let Sparkle accept an
+      # update if the key for signing updates were ever lost and replaced. The keychain is
+      # locked while somebody else's code runs.
+      - name: Create DMG
+        env:
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          mkdir -p dist
+          security lock-keychain "$KEYCHAIN_PATH"
+          env -u KEYCHAIN_PASSWORD "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" \
+            -s scripts/dmg/settings.py \
+            -D app=build/Build/Products/Release/Strata.app \
+            Strata dist/Strata.dmg
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          codesign --sign "$SIGNING_IDENTITY" --timestamp dist/Strata.dmg
+
+      # Nothing after this needs the certificate.
       - name: Remove signing keychain
         if: always()
         run: |
           security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
           rm -f $RUNNER_TEMP/build_certificate.p12
-
-      - name: Create DMG
-        run: |
-          mkdir -p dist
-          create-dmg \
-            --volname "Strata" \
-            --window-size 600 400 \
-            --icon-size 100 \
-            --app-drop-link 400 200 \
-            "dist/Strata-${GITHUB_REF_NAME}.dmg" \
-            "build/Build/Products/Release/Strata.app"
 
       - name: Notarize DMG
         env:
@@ -104,7 +129,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -e
-          DMG="dist/Strata-${GITHUB_REF_NAME}.dmg"
+          DMG="dist/Strata.dmg"
 
           SUBMIT_JSON=$(xcrun notarytool submit "$DMG" \
             --apple-id "$APPLE_ID" \
@@ -128,10 +153,24 @@ jobs:
 
           xcrun stapler staple "$DMG"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: dist/Strata-*.dmg
-          generate_release_notes: true
+      # After stapling, which changes the file and so its signature.
+      - name: Write the update feed
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SIGN_UPDATE: build/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update
+        run: |
+          scripts/make-appcast.sh "${GITHUB_REF_NAME#v}" "$GITHUB_RUN_NUMBER" dist/Strata.dmg \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Strata.dmg" \
+            dist/appcast.xml
+
+      # Strata reads the feed from whichever release is the latest, so this is the moment
+      # an update goes out. gh keeps the release a draft until both files are up.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" dist/Strata.dmg dist/appcast.xml \
+            --verify-tag --latest \
+            --title "Strata ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md"

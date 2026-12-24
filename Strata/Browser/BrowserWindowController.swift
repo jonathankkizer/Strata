@@ -80,6 +80,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentViewController = splitViewController
         configureToolbar(for: window)
         observeTransferQueue()
+        observeUpdates()
         Self.configure(splitViewController.browseModeControl)
         splitViewController.onFilterChange = { [weak self] text in
             self?.searchItem.searchField.stringValue = text
@@ -113,6 +114,53 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         splitViewController.cancelPendingWork()
         onWindowClose?()
     }
+
+    // MARK: - Updates
+
+    /// Says there's an update, or something new, at the end of the title bar: the only
+    /// place Strata brings it up by itself.
+    private(set) lazy var updateButton: NSButton = {
+        let button = NSButton(title: "", target: self, action: #selector(openUpdateNotice(_:)))
+        button.bezelStyle = .push
+        button.borderShape = .capsule
+        button.bezelColor = .controlAccentColor
+        return button
+    }()
+
+    private lazy var updateAccessory: NSTitlebarAccessoryViewController = {
+        let controller = NSTitlebarAccessoryViewController()
+        // `.trailing` would be outside the toolbar's end, and in a unified toolbar that's
+        // nowhere.
+        controller.layoutAttribute = .right
+        controller.view = NSView()
+        updateButton.translatesAutoresizingMaskIntoConstraints = false
+        controller.view.addSubview(updateButton)
+        NSLayoutConstraint.activate([
+            updateButton.centerYAnchor.constraint(equalTo: controller.view.centerYAnchor),
+            updateButton.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor, constant: 4),
+            updateButton.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor, constant: -12),
+        ])
+        return controller
+    }()
+
+    private func observeUpdates() {
+        NotificationCenter.default.addObserver(self, selector: #selector(updateNoticeChanged), name: .updateNoticeDidChange, object: nil)
+        updateNoticeChanged()
+    }
+
+    @objc private func updateNoticeChanged() { show((NSApp.delegate as? AppDelegate)?.updateCoordinator.notice) }
+
+    func show(_ notice: UpdateNotice?) {
+        guard let notice else { return updateAccessory.removeFromParent() }
+        updateButton.title = notice.title
+        updateButton.toolTip = notice.toolTip
+        updateButton.setAccessibilityHelp(notice.toolTip)
+        // The title bar decides the height.
+        updateAccessory.view.setFrameSize(NSSize(width: updateAccessory.view.fittingSize.width, height: updateAccessory.view.frame.height))
+        if updateAccessory.parent == nil { window?.addTitlebarAccessoryViewController(updateAccessory) }
+    }
+
+    @objc private func openUpdateNotice(_ sender: Any?) { (NSApp.delegate as? AppDelegate)?.updateCoordinator.openNotice() }
 
     // MARK: - Transfer queue
 

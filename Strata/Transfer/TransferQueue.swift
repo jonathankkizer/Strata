@@ -200,6 +200,8 @@ final class TransferQueue {
 
     var hasActive: Bool { transfers.contains { $0.isActive } }
     var activeCount: Int { transfers.filter { $0.isActive }.count }
+    /// Whether anything in the list could still be retried.
+    var hasFailed: Bool { transfers.contains { if case .failed = $0.state { true } else { false } } }
 
     /// Everything transferred since the queue was last idle. Progress is measured over
     /// this rather than over what's still going: a finished file dropping out of the sum

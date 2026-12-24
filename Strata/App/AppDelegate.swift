@@ -27,8 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     private func openInitialWindow() {
         let session = UpdateCoordinator.isRunningTests ? nil : StrataDefaults.session
+        let isAfterUpdate = StrataDefaults.isRelaunchingForUpdate
+        StrataDefaults.isRelaunchingForUpdate = false
         switch LaunchPlan.decide(
-            reconnectOnLaunch: StrataDefaults.reconnectOnLaunch,
+            reconnectOnLaunch: StrataDefaults.reconnectOnLaunch || isAfterUpdate,
             lastAccount: StrataDefaults.lastAccount,
             showWelcomeOnLaunch: StrataDefaults.showWelcomeOnLaunch,
             session: session
@@ -77,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let queue = TransferQueue.shared
-        if queue.hasActive {
+        if queue.hasActive, !updateCoordinator.isRelaunchingAnyway {
             let count = queue.activeCount
             let alert = NSAlert()
             alert.messageText = String(localized: "Quit Strata?")
@@ -164,6 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         case #selector(showTransfers(_:)):
             menuItem.state = TransfersWindowController.shared.window?.isVisible == true ? .on : .off
             return true
+        case #selector(checkForUpdates(_:)):
+            menuItem.title = updateCoordinator.notice?.menuTitle ?? String(localized: "Check for Updates\u{2026}")
+            return updateCoordinator.canCheck
         default:
             return true
         }
@@ -186,8 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSWorkspace.shared.open(URL(string: "https://github.com/jonathankkizer/Strata#readme")!)
     }
 
+    @objc func showReleaseNotes(_ sender: Any?) {
+        ReleaseNotesWindowController.shared.show()
+    }
+
     @objc func checkForUpdates(_ sender: Any?) {
-        updateCoordinator.checkManually()
+        updateCoordinator.check()
     }
 
     @objc func showWelcomeWindow(_ sender: Any?) {

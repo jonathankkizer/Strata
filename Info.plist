@@ -10,6 +10,24 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Updates, through Sparkle. The feed is an asset of the newest release, put there by
+	     the release workflow. Both it and the disk image are signed with the private half
+	     of this key, and refused otherwise. SUEnableAutomaticChecks is left out so that
+	     Sparkle asks, on the second launch. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/jonathankkizer/Strata/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>i/Bzz51KlwhMEq0CzOOVF5Hnd4MkuL/eLQ2MNDpupXg=</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
 	<!-- Lets files and folders be dropped on the Dock icon to upload them. A rank of None
 	     keeps Strata out of every file's Open With menu. -->
 	<key>CFBundleDocumentTypes</key>

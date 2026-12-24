@@ -252,6 +252,9 @@
     "%lld so far…" : {
 
     },
+    "%lld transfers are in progress. Relaunching now would cancel them." : {
+
+    },
     "%lld transfers failed" : {
 
     },
@@ -291,10 +294,10 @@
     "1 transfer in progress will be cancelled." : {
 
     },
-    "A container name, optionally followed by a folder path." : {
+    "1 transfer is in progress. Relaunching now would cancel it." : {
 
     },
-    "A new version of Strata is available." : {
+    "A container name, optionally followed by a folder path." : {
 
     },
     "A notification filtered to s3:ObjectCreated:Put won’t fire: this commits as CompleteMultipartUpload." : {
@@ -375,9 +378,6 @@
     "Ask for each download" : {
 
     },
-    "Asks GitHub once a week whether a newer version has been released, and offers to open the release page if so. Nothing about you or your storage accounts is sent, and Strata never installs anything by itself." : {
-
-    },
     "Authenticator code" : {
 
     },
@@ -429,13 +429,7 @@
     "Change its tier to Hot or Cool first; that can take hours." : {
 
     },
-    "Check Automatically" : {
-
-    },
     "Check Now" : {
-
-    },
-    "Check for Updates Automatically?" : {
 
     },
     "Check for Updates…" : {
@@ -463,9 +457,6 @@
 
     },
     "Check what the service lets this profile’s keys do." : {
-
-    },
-    "Checking for updates…" : {
 
     },
     "Checking whether this can be undone…" : {
@@ -623,13 +614,7 @@
         }
       }
     },
-    "Could not determine the current app version." : {
-
-    },
     "Couldn’t Load" : {
-
-    },
-    "Couldn’t check for updates." : {
 
     },
     "Couldn’t connect to “%@”.\n\n%@" : {
@@ -868,12 +853,6 @@
     "Get the %@ CLI…" : {
 
     },
-    "GitHub returned HTTP %@ while checking for updates." : {
-
-    },
-    "GitHub’s response couldn’t be read." : {
-
-    },
     "Go" : {
 
     },
@@ -913,7 +892,13 @@
     "Inspector" : {
 
     },
+    "Install Strata %@…" : {
+
+    },
     "Install it with “brew install awscli” (version 2.13 or later). If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
+
+    },
+    "Install updates automatically" : {
 
     },
     "It isn’t there any more." : {
@@ -971,7 +956,7 @@
     "Largest" : {
 
     },
-    "Later" : {
+    "Last checked %@." : {
 
     },
     "Link copied, until %@" : {
@@ -1034,9 +1019,6 @@
     "Names can’t include line breaks or control characters." : {
 
     },
-    "Network error: %@" : {
-
-    },
     "New Folder…" : {
 
     },
@@ -1070,16 +1052,13 @@
     "No containers in “%@”." : {
 
     },
-    "No releases have been published yet." : {
-
-    },
     "No storage accounts found under your Azure sign-in." : {
 
     },
     "No transfers" : {
 
     },
-    "Not Now" : {
+    "Not checked yet." : {
 
     },
     "Not found" : {
@@ -1101,6 +1080,9 @@
 
     },
     "Objects" : {
+
+    },
+    "Once a day. Nothing about you or your storage accounts is sent." : {
 
     },
     "One item won’t be uploaded." : {
@@ -1192,6 +1174,15 @@
 
     },
     "Regions are lowercase letters, numbers and hyphens." : {
+
+    },
+    "Relaunch Now" : {
+
+    },
+    "Relaunch when your transfers finish?" : {
+
+    },
+    "Release notes" : {
 
     },
     "Remove finished transfers from the list" : {
@@ -1336,16 +1327,10 @@
     "Skip" : {
 
     },
-    "Skip This Version" : {
-
-    },
     "Soft delete is on: recoverable for %lld days." : {
 
     },
     "Soft delete is on: recoverable for 1 day." : {
-
-    },
-    "Software Update" : {
 
     },
     "Some items would be missing, so none are shown. Try again." : {
@@ -1375,16 +1360,16 @@
     "Storage provider" : {
 
     },
-    "Strata %@ is the latest version available." : {
+    "Strata %@ has been downloaded. It’ll be installed when you quit, or click to install it now." : {
+
+    },
+    "Strata %@ is available. Click to see what’s new and install it." : {
 
     },
     "Strata Help" : {
 
     },
     "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, so anything signed in there works here. Keys you enter yourself are kept in your Keychain." : {
-
-    },
-    "Strata can check GitHub once a week and let you know when a new version is available. Nothing about you or your storage accounts is sent — it is one request for the repository's latest release.\n\nYou can change this any time in Settings ▸ Updates." : {
 
     },
     "Strata can’t rename folders in this account yet." : {
@@ -1406,6 +1391,12 @@
 
     },
     "Strata signs in through these tools, the same way they do in Terminal. Leave a field empty to let Strata find the tool itself." : {
+
+    },
+    "Strata was updated to version %@. Click to see what’s new." : {
+
+    },
+    "Strata will relaunch as version %@ when your transfers finish. Click to relaunch now." : {
 
     },
     "Switch between List and Columns" : {
@@ -1495,9 +1486,6 @@
     "The key for “%@” wasn’t accepted." : {
 
     },
-    "The latest release tag (\"%@\") isn’t a recognizable version number." : {
-
-    },
     "The link couldn’t be made." : {
 
     },
@@ -1557,9 +1545,6 @@
     "There’s no program at that path. Using %@ instead." : {
 
     },
-    "There’s no version of Strata on GitHub to compare this one with." : {
-
-    },
     "There’s nothing here to copy." : {
 
     },
@@ -1605,6 +1590,9 @@
       }
     },
     "This copies one object (%@) to its new name, then deletes the original." : {
+
+    },
+    "This is a development build, which doesn’t update itself." : {
 
     },
     "This key can’t list containers. If it’s for one of them, enter which." : {
@@ -1655,10 +1643,16 @@
     "Update Key…" : {
 
     },
+    "Update Waiting" : {
+
+    },
     "Update the Key for “%@”" : {
 
     },
     "Updates" : {
+
+    },
+    "Updates download in the background and are installed when you quit, or straight away from the button in the title bar." : {
 
     },
     "Updating the AWS CLI may help." : {
@@ -1741,13 +1735,13 @@
     "View" : {
 
     },
-    "View Release on GitHub…" : {
-
-    },
     "View as Columns" : {
 
     },
     "View as List" : {
+
+    },
+    "Wait for Transfers" : {
 
     },
     "Wait for it to finish, or break the lease in the Azure portal." : {
@@ -1762,6 +1756,12 @@
     "What to call it" : {
 
     },
+    "What’s New" : {
+
+    },
+    "What’s New in Strata" : {
+
+    },
     "Window" : {
 
     },
@@ -1770,16 +1770,6 @@
     },
     "You have Strata %@." : {
 
-    },
-    "You have Strata %@. Version %@ is ready to download." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You have Strata %1$@. Version %2$@ is ready to download."
-          }
-        }
-      }
     },
     "You need to sign in to Azure." : {
 
@@ -1791,9 +1781,6 @@
 
     },
     "Your sign-in can’t list storage accounts, which needs Reader access to the subscription. You can still enter a name below." : {
-
-    },
-    "You’re up to date." : {
 
     },
     "Zoom" : {

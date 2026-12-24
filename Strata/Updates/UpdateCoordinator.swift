@@ -1,74 +1,70 @@
 import AppKit
-import Foundation
+import Sparkle
 
-/// Owns the update check's lifecycle: the one-time consent prompt, the weekly
-/// re-evaluation, the manual "Check for Updates…" command, and what to do with an
-/// answer. The decisions themselves live in `UpdateSchedule`; the modals live in
-/// `UpdateAlertController`.
+extension Notification.Name {
+    /// `UpdateCoordinator.notice` changed.
+    static let updateNoticeDidChange = Notification.Name("UpdateNoticeDidChange")
+}
+
+/// Keeps Strata up to date, with Sparkle doing the work: finding, checking, downloading and
+/// installing. What's here is when to say something about it, and when not to relaunch.
+///
+/// Updates are signed with a key of their own as well as with the Developer ID, and so is
+/// the feed; see `scripts/make-appcast.sh`. The keys in Info.plist say so.
 @MainActor
-final class UpdateCoordinator {
+final class UpdateCoordinator: NSObject {
 
-    static let repositoryOwner = "jonathankkizer"
-    static let repositoryName = "Strata"
+    /// Nil in the tests and in a development build, neither of which should replace itself
+    /// with a released one.
+    private(set) var updater: SPUUpdater?
+    private var driver: SPUStandardUserDriver?
 
-    private let checker: UpdateChecker
-    private let prefs: UpdatePreferences
-    private let alerts: UpdateAlertController
+    private(set) var notice: UpdateNotice? {
+        didSet { if notice != oldValue { NotificationCenter.default.post(name: .updateNoticeDidChange, object: self) } }
+    }
 
-    private var isChecking = false
-    private var tickTimer: Timer?
+    /// The relaunch that's waiting for transfers to finish.
+    private var relaunch: (() -> Void)?
+    /// Whether losing the transfers has been agreed to, so quitting needn't ask again.
+    private(set) var isRelaunchingAnyway = false
+
+    private let hasTransfers: @MainActor () -> Bool
+    private let hasFailedTransfers: @MainActor () -> Bool
+    var askAboutTransfers: @MainActor () -> Bool = UpdateCoordinator.askToWaitForTransfers
 
     init(
-        checker: UpdateChecker? = nil,
-        prefs: UpdatePreferences = UpdatePreferences(),
-        alerts: UpdateAlertController = UpdateAlertController()
+        hasTransfers: @escaping @MainActor () -> Bool = { TransferQueue.shared.hasActive },
+        hasFailedTransfers: @escaping @MainActor () -> Bool = { TransferQueue.shared.hasFailed }
     ) {
-        self.checker = checker ?? UpdateChecker(owner: Self.repositoryOwner, repo: Self.repositoryName)
-        self.prefs = prefs
-        self.alerts = alerts
+        self.hasTransfers = hasTransfers
+        self.hasFailedTransfers = hasFailedTransfers
+        super.init()
     }
 
     // MARK: - Lifecycle
 
     func start() {
-        // The test bundle is app-hosted, so `xcodebuild test` launches this app for
-        // real. Nobody is there to answer a modal, and `NSAlert.runModal()` waits
-        // forever — which hangs the whole job, including the release workflow's
-        // pre-signing test run. Locally the tests happened to finish before the delay
-        // below elapsed; a slower runner loses that race, so this can't be left to
-        // timing.
+        // The test bundle is hosted by the app, so `xcodebuild test` launches it for real,
+        // with nobody there to answer a question about updates.
         guard !Self.isRunningTests else { return }
+        let version = Self.currentVersionString() ?? ""
+        notice = .onLaunch(version: version, lastVersion: StrataDefaults.lastVersion, notesShownFor: StrataDefaults.updateNotesShownFor)
+        StrataDefaults.lastVersion = version
 
-        Task { @MainActor in
-            // Launch belongs to the app, not to a dialog about updates. Two seconds
-            // is enough for the browser or Welcome window to be up and settled.
-            try? await Task.sleep(for: .seconds(2))
-            await quietMoment()
-            presentConsentPromptOnce()
-            runScheduledCheckIfDue()
+        for name in [Notification.Name.transferQueueDidChange, NSWindow.didEndSheetNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(relaunchIfReady), name: name, object: nil)
         }
-        scheduleTick()
-    }
 
-    /// Whether an alert nobody asked for can appear without getting in the way: not over
-    /// another app, and not on top of a sheet or dialog being answered.
-    static var isQuietMoment: Bool {
-        NSApp.isActive && NSApp.modalWindow == nil && !NSApp.windows.contains { $0.isVisible && $0.attachedSheet != nil }
-    }
-
-    /// Waits for one, looking again whenever the app comes forward or a sheet closes.
-    private func quietMoment() async {
-        while !Self.isQuietMoment {
-            let center = NotificationCenter.default
-            await withTaskGroup(of: Void.self) { group in
-                for name in [NSApplication.didBecomeActiveNotification, NSWindow.didEndSheetNotification] {
-                    group.addTask { for await _ in center.notifications(named: name).map({ _ in () }) { return } }
-                }
-                await group.next()
-                group.cancelAll()
-            }
-            // The sheet has gone, but another may be following it.
-            try? await Task.sleep(for: .seconds(1))
+        guard !Self.isDevelopmentBuild else { return }
+        Self.moveOldSettings()
+        let driver = SPUStandardUserDriver(hostBundle: .main, delegate: self)
+        let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
+        do {
+            try updater.start()
+            (self.driver, self.updater) = (driver, updater)
+        } catch {
+            // Only a build put together wrongly gets here. The menu item stays disabled.
+            NSLog("Strata can't check for updates: %@", error.localizedDescription)
         }
     }
 
@@ -83,132 +79,142 @@ final class UpdateCoordinator {
             || NSClassFromString("XCTestCase") != nil
     }
 
-    private func scheduleTick() {
-        tickTimer?.invalidate()
-        let timer = Timer(timeInterval: UpdateSchedule.tickInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.runScheduledCheckIfDue() }
-        }
-        // Generous tolerance: nothing here is time-critical, and it lets the system
-        // coalesce the wake-up instead of holding one for us.
-        timer.tolerance = 60 * 60
-        RunLoop.main.add(timer, forMode: .common)
-        tickTimer = timer
-    }
+    /// The release workflow numbers its builds, and nothing else does. Sparkle compares
+    /// those numbers, so to it every release is newer than a build made here.
+    static let isDevelopmentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "1"
 
-    // MARK: - Public surface
-
-    func checkManually() {
-        runCheck(isManual: true)
-    }
-
-    var isAutoCheckEnabled: Bool { prefs.autoCheckEnabled }
-
-    func setAutoCheckEnabled(_ enabled: Bool) {
-        prefs.autoCheckEnabled = enabled
-        // Changing the setting is an answer to the question, so don't ask it later.
-        prefs.consentPromptShown = true
-        if enabled { runScheduledCheckIfDue() }
-    }
-
-    // MARK: - Scheduling
-
-    private func runScheduledCheckIfDue() {
-        guard prefs.autoCheckEnabled, !isChecking else { return }
-        guard UpdateSchedule.isCheckDue(lastCheck: prefs.lastCheckDate, now: Date()) else { return }
-        guard Self.isQuietMoment else { return }
-        runCheck(isManual: false)
-    }
-
-    private func presentConsentPromptOnce() {
-        guard !prefs.consentPromptShown else { return }
-        let choice = alerts.presentConsentPrompt()
-        prefs.consentPromptShown = true
-        prefs.autoCheckEnabled = (choice == .enable)
-    }
-
-    // MARK: - Core check
-
-    private func runCheck(isManual: Bool) {
-        guard !isChecking else { return }
-        guard let currentVersion = Self.currentVersionString() else {
-            if isManual { alerts.presentError(UpdateCheckError.noCurrentVersion) }
-            return
-        }
-        isChecking = true
-        let progress = isManual ? UpdateProgressPanel() : nil
-
-        let check = Task { @MainActor in
-            defer {
-                isChecking = false
-                progress?.close()
-            }
-
-            let status: UpdateStatus
-            do {
-                status = try await checker.checkForLatest(currentVersionString: currentVersion)
-            } catch {
-                // A scheduled check that fails stays silent: the user didn't ask, and
-                // a dropped network shouldn't produce an alert they have to dismiss.
-                progress?.close()
-                if isManual, !Task.isCancelled { alerts.presentError(error) }
-                return
-            }
-            guard !Task.isCancelled else { return }
-            progress?.close()
-            // Someone opened a sheet while a scheduled check was out. Its answer keeps:
-            // leaving the date alone has the next tick ask again.
-            guard isManual || Self.isQuietMoment else { return }
-
-            prefs.lastCheckDate = Date()
-
-            switch status {
-            case .upToDate(let current):
-                if isManual { alerts.presentUpToDate(current: current) }
-
-            case .noReleaseFound:
-                if isManual { alerts.presentNoReleaseFound() }
-
-            case .updateAvailable(let latest, let current, let release):
-                guard isManual || UpdateSchedule.shouldAnnounce(
-                    latest: latest,
-                    skippedVersion: prefs.skippedVersion
-                ) else { return }
-                handleUpdateAvailable(latest: latest, current: current, release: release, isManual: isManual)
-            }
-        }
-        progress?.show { check.cancel() }
-    }
-
-    private func handleUpdateAvailable(
-        latest: SemanticVersion,
-        current: SemanticVersion,
-        release: GitHubRelease,
-        isManual: Bool
-    ) {
-        switch alerts.presentUpdateAvailable(
-            latest: latest,
-            current: current,
-            release: release,
-            offerSkip: !isManual
-        ) {
-        case .viewRelease:
-            // The URL comes from api.github.com over HTTPS, so this is belt-and-braces,
-            // but a download page anywhere else is never one to send someone to.
-            if release.htmlURL.scheme == "https", release.htmlURL.host == "github.com" {
-                NSWorkspace.shared.open(release.htmlURL)
-            }
-        case .skipVersion:
-            prefs.skippedVersion = String(describing: latest)
-        case .later:
-            break
-        }
-    }
-
-    // MARK: - Helpers
-
-    /// `CFBundleShortVersionString` is what the release workflow writes from the tag,
-    /// so it is the value that lines up with a release tag.
+    /// `CFBundleShortVersionString` is what the release workflow writes from the tag.
     static func currentVersionString() -> String? {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     }
+
+    /// Up to 0.6, Strata asked whether it could check for updates, and kept the answer
+    /// itself. A no still stands. A yes was to being told about them, so Sparkle asks its
+    /// own question, which is also about installing them.
+    static func moveOldSettings(in defaults: UserDefaults = .strata) {
+        let wasAsked = defaults.bool(forKey: "Updates.consentPromptShown")
+        if wasAsked, !defaults.bool(forKey: "Updates.autoCheckEnabled"), defaults.object(forKey: "SUEnableAutomaticChecks") == nil {
+            defaults.set(false, forKey: "SUEnableAutomaticChecks")
+        }
+        for key in ["autoCheckEnabled", "consentPromptShown", "lastCheckDate", "skippedVersion"] {
+            defaults.removeObject(forKey: "Updates.\(key)")
+        }
+    }
+
+    // MARK: - Commands
+
+    /// Whether Check for Updates… can do anything at the moment.
+    var canCheck: Bool { relaunch != nil || updater?.canCheckForUpdates == true }
+
+    /// Checks, or brings back whatever was found already.
+    func check() {
+        if relaunch != nil { offerRelaunch() } else { updater?.checkForUpdates() }
+    }
+
+    /// The button in the title bar was clicked.
+    func openNotice() {
+        if case .updated = notice {
+            notice = nil
+            ReleaseNotesWindowController.shared.show()
+        } else {
+            check()
+        }
+    }
+
+    // MARK: - Relaunching
+
+    /// Holds a relaunch until nothing's being transferred, unless somebody can't wait.
+    /// Returns false when there's nothing to hold it for.
+    func postpone(relaunch: @escaping () -> Void, version: String) -> Bool {
+        guard hasTransfers() else { return false }
+        self.relaunch = relaunch
+        notice = .waitingForTransfers(version: version)
+        // Not from inside Sparkle's own call, which this is.
+        Task { offerRelaunch() }
+        return true
+    }
+
+    private func offerRelaunch() {
+        guard relaunch != nil else { return }
+        // They may have finished while the question was up.
+        if hasTransfers(), askAboutTransfers() { return relaunchIfReady() }
+        isRelaunchingAnyway = true
+        relaunchNow()
+    }
+
+    private func relaunchNow() {
+        let relaunch = relaunch
+        self.relaunch = nil
+        relaunch?()
+    }
+
+    /// The transfers finished. Relaunching would lose the list, with its Retry buttons, so
+    /// if any failed that waits to be asked for.
+    @objc func relaunchIfReady() {
+        guard relaunch != nil, !hasTransfers(), case .waitingForTransfers(let version) = notice else { return }
+        guard !hasFailedTransfers() else { return notice = .ready(version: version) }
+        // Not out from under a sheet or a dialog. A sheet closing looks again.
+        guard NSApp.modalWindow == nil, !NSApp.windows.contains(where: { $0.isVisible && $0.attachedSheet != nil }) else { return }
+        relaunchNow()
+    }
+
+    private static func askToWaitForTransfers() -> Bool {
+        let count = TransferQueue.shared.activeCount
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Relaunch when your transfers finish?")
+        alert.informativeText = count == 1
+            ? String(localized: "1 transfer is in progress. Relaunching now would cancel it.")
+            : String(localized: "\(count) transfers are in progress. Relaunching now would cancel them.")
+        alert.addButton(withTitle: String(localized: "Wait for Transfers"))
+        alert.addButton(withTitle: String(localized: "Relaunch Now")).hasDestructiveAction = true
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+}
+
+// MARK: - Sparkle: the updater
+
+extension UpdateCoordinator: SPUUpdaterDelegate {
+
+    /// Downloaded and waiting for Strata to quit. Returning false leaves Sparkle's schedule
+    /// running, so a newer version can still take this one's place.
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock: @escaping () -> Void) -> Bool {
+        notice = .ready(version: item.displayVersionString)
+        return false
+    }
+
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        postpone(relaunch: installHandler, version: item.displayVersionString)
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
+        switch choice {
+        case .install: StrataDefaults.updateNotesShownFor = updateItem.displayVersionString
+        // It's still going in on quitting, whatever was said about doing it now.
+        case .dismiss where state.stage == .installing: notice = .ready(version: updateItem.displayVersionString)
+        default: notice = nil
+        }
+    }
+
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) { StrataDefaults.isRelaunchingForUpdate = true }
+}
+
+// MARK: - Sparkle: its windows
+
+extension UpdateCoordinator: @MainActor SPUStandardUserDriverDelegate {
+
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    /// An update found by itself gets the button, unless it's one that can't wait or
+    /// there's no window to put the button in.
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        update.isCriticalUpdate || !NSApp.windows.contains { $0.windowController is BrowserWindowController && $0.isVisible }
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        guard !state.userInitiated else { return }
+        notice = state.stage == .notDownloaded ? .available(version: update.displayVersionString) : .ready(version: update.displayVersionString)
+    }
+
+    /// Version History, when there's nothing newer: Strata's own window, not a web page.
+    func standardUserDriverShowVersionHistory(for item: SUAppcastItem) { ReleaseNotesWindowController.shared.show() }
 }

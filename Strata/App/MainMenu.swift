@@ -236,6 +236,7 @@ enum MainMenu {
             // There's no Help Book; the README is the manual. Without this the item
             // says "Help isn't available for Strata."
             menu.addItem(withTitle: String(localized: "Strata Help"), action: #selector(AppDelegate.showStrataHelp(_:)), keyEquivalent: "?")
+            menu.addItem(withTitle: String(localized: "What\u{2019}s New in Strata"), action: #selector(AppDelegate.showReleaseNotes(_:)), keyEquivalent: "")
             NSApp.helpMenu = menu
         }
     }
