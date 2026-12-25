@@ -28,7 +28,7 @@ struct LocalisationTests {
             "Quit Strata?",
             "Download To…",
             "Delete \u{201C}%@\u{201D}?",
-            "Couldn\u{2019}t check for updates.",
+            "Relaunch when your transfers finish?",
             "Check for updates automatically",
             "No Account Connected",
         ] {
