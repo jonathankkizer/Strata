@@ -6,10 +6,14 @@ import Foundation
 struct AzureStorageEndpoint: Sendable, Hashable {
     var account: String
     var blobSuffix: String
+    /// Set for tests against Microsoft's emulator on this Mac, which puts the account in
+    /// the path.
+    var isEmulator = false
 
-    init(account: String, blobSuffix: String = "blob.core.windows.net") {
+    init(account: String, blobSuffix: String = "blob.core.windows.net", isEmulator: Bool = false) {
         self.account = account
         self.blobSuffix = blobSuffix
+        self.isEmulator = isEmulator
     }
 
     /// Azure's actual naming rule: 3–24 lowercase ASCII letters and digits. This is
@@ -41,9 +45,10 @@ struct AzureStorageEndpoint: Sendable, Hashable {
             if let key { path += "/" + StrictPercentEncoding.key(key) }
         }
         var components = URLComponents()
-        components.scheme = "https"
-        components.host = "\(account).\(blobSuffix)"
-        components.percentEncodedPath = path
+        components.scheme = isEmulator ? "http" : "https"
+        components.host = isEmulator ? "localhost" : "\(account).\(blobSuffix)"
+        components.port = isEmulator ? 10000 : nil
+        components.percentEncodedPath = isEmulator ? "/\(account)\(path)" : path
         if !query.isEmpty { components.percentEncodedQuery = StrictPercentEncoding.query(query) }
         return components.url!
     }
@@ -63,7 +68,7 @@ enum AzureBlobError: Error, Sendable {
 struct AzureBlobRESTClient: Sendable {
 
     let endpoint: AzureStorageEndpoint
-    let tokenSource: any AzureTokenSource
+    let credential: any AzureCredential
     /// Bearer auth is rejected below `2017-11-09`; a current version is used so the
     /// full modern property set (AccessTier, etc.) comes back.
     let apiVersion: String
@@ -77,7 +82,7 @@ struct AzureBlobRESTClient: Sendable {
 
     init(
         endpoint: AzureStorageEndpoint,
-        tokenSource: any AzureTokenSource,
+        credential: any AzureCredential,
         apiVersion: String = "2021-12-02",
         session: URLSession = .strataPrivate,
         downloader: DownloadSession = .shared,
@@ -86,11 +91,27 @@ struct AzureBlobRESTClient: Sendable {
     ) {
         self.blockParallelism = blockParallelism
         self.endpoint = endpoint
-        self.tokenSource = tokenSource
+        self.credential = credential
         self.apiVersion = apiVersion
         self.session = session
         self.downloader = downloader
         self.retryPolicy = retryPolicy
+    }
+
+    /// Signed in, with a token from `tokenSource`.
+    init(
+        endpoint: AzureStorageEndpoint,
+        tokenSource: any AzureTokenSource,
+        apiVersion: String = "2021-12-02",
+        session: URLSession = .strataPrivate,
+        downloader: DownloadSession = .shared,
+        retryPolicy: RetryPolicy = .standard,
+        blockParallelism: Int = ChunkedUpload.defaultParallelism
+    ) {
+        self.init(
+            endpoint: endpoint, credential: AzureBearer(source: tokenSource), apiVersion: apiVersion, session: session,
+            downloader: downloader, retryPolicy: retryPolicy, blockParallelism: blockParallelism
+        )
     }
 
     // MARK: - List Containers
@@ -194,11 +215,10 @@ struct AzureBlobRESTClient: Sendable {
         onProgress: (@Sendable (Int64, Int64) -> Void)?
     ) async throws {
         let url = blobURL(container: container, blobKey: key)
-        let token = try await tokenSource.token(asOf: Date())
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue(apiVersion, forHTTPHeaderField: "x-ms-version")
+        request = try await credential.authorize(request, contentLength: 0)
 
         let resumed = resume?.resumeData != nil
         let (temporaryURL, http) = try await downloader.download(request, resume: resume, onProgress: onProgress)
@@ -420,20 +440,26 @@ struct AzureBlobRESTClient: Sendable {
         } catch StorageProviderError.unauthorized {
             // Only what this attempt could have used: several requests refused together
             // would otherwise each throw away the replacement the first one fetched.
-            await tokenSource.invalidate(issuedBefore: started)
-            return try await attempt()
+            await credential.invalidate(issuedBefore: started)
+            do { return try await attempt() } catch { throw await credential.explain(error) }
+        } catch {
+            throw await credential.explain(error)
         }
     }
 
     private func performOnce(method: String, url: URL, body: RequestBody?, extraHeaders: [String: String], delegate: (any URLSessionTaskDelegate)?) async throws -> (data: Data, response: HTTPURLResponse) {
-        let token = try await tokenSource.token(asOf: Date())
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue(apiVersion, forHTTPHeaderField: "x-ms-version")
         for (name, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: name)
         }
+        let length: Int64 = switch body {
+        case .data(let data): Int64(data.count)
+        case .file(let url): FileFingerprint(url).map { Int64($0.size) } ?? 0
+        case nil: 0
+        }
+        request = try await credential.authorize(request, contentLength: length)
 
         let data: Data
         let response: URLResponse

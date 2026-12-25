@@ -33,6 +33,9 @@
     "%@ can’t do that yet." : {
 
     },
+    "%@ didn’t accept that. Check it was copied whole." : {
+
+    },
     "%@ had a problem (%@)." : {
       "localizations" : {
         "en" : {
@@ -303,6 +306,9 @@
     "A proxy or sign-in page on this network may be answering instead." : {
 
     },
+    "A shared access signature can’t be used to make links." : {
+
+    },
     "A subscription filtered to PutBlob or PutBlockList won’t fire: this commits as CopyBlob." : {
 
     },
@@ -312,10 +318,10 @@
     "AWS didn’t accept this profile’s credentials." : {
 
     },
-    "AWS profile" : {
+    "About Strata" : {
 
     },
-    "About Strata" : {
+    "Access key ID:" : {
 
     },
     "Access keys" : {
@@ -324,7 +330,16 @@
     "Access to “%@” was denied." : {
 
     },
+    "Account" : {
+
+    },
+    "Account key" : {
+
+    },
     "Account name" : {
+
+    },
+    "Account name:" : {
 
     },
     "Account names are 3–24 lowercase letters and numbers." : {
@@ -346,6 +361,9 @@
 
     },
     "Add to Sidebar" : {
+
+    },
+    "All of them" : {
 
     },
     "An immutability policy protects this blob." : {
@@ -388,6 +406,9 @@
 
     },
     "Bucket" : {
+
+    },
+    "Bucket:" : {
 
     },
     "Buckets" : {
@@ -465,10 +486,13 @@
     "Choose Go ▸ Sign In Again…, then try again." : {
 
     },
+    "Choose Go ▸ Update Key… to enter another." : {
+
+    },
     "Choose a different name." : {
 
     },
-    "Choose an account from a provider you’re signed in to." : {
+    "Choose an account you’re signed in to, or add one with a key." : {
 
     },
     "Choose files or folders to upload to %@" : {
@@ -534,6 +558,9 @@
     "Connect to a storage account to browse your buckets and objects." : {
 
     },
+    "Connect with the account key, or by signing in." : {
+
+    },
     "Connect…" : {
 
     },
@@ -541,6 +568,9 @@
 
     },
     "Container" : {
+
+    },
+    "Container:" : {
 
     },
     "Containers" : {
@@ -724,10 +754,13 @@
     "Each one %@." : {
 
     },
-    "Each window and tab goes back to the account and folder it was showing. Credentials are never stored; Strata asks the Azure or AWS CLI each time." : {
+    "Each window and tab goes back to the account and folder it was showing. Signing in is up to the Azure and AWS CLIs; keys you enter stay in your Keychain." : {
 
     },
     "Edit" : {
+
+    },
+    "Edit…" : {
 
     },
     "Emits" : {
@@ -737,9 +770,6 @@
 
     },
     "Enclosing Folder" : {
-
-    },
-    "Endpoint" : {
 
     },
     "Endpoint:" : {
@@ -772,6 +802,9 @@
     "File ▸ Download saves here without asking. Download To… always asks, and dragging something to the Finder downloads it wherever you drop it." : {
 
     },
+    "Fill in Bucket if the keys are only for one. They’re kept in your Keychain. If your company uses single sign-on, sign in with a profile instead." : {
+
+    },
     "Filter accounts…" : {
 
     },
@@ -782,6 +815,9 @@
 
     },
     "Find it for me" : {
+
+    },
+    "Find these in the Azure portal, on the storage account’s page, under Security + networking. The key is kept in your Keychain." : {
 
     },
     "Finding your storage accounts…" : {
@@ -811,10 +847,16 @@
     "Folders you add to the sidebar with ⌃⌘T show up here, ready to open." : {
 
     },
-    "For MinIO, Cloudflare R2, Backblaze B2, a NAS and anything else that speaks S3. The keys stay in ~/.aws/credentials." : {
+    "For MinIO, Cloudflare R2, Backblaze B2, a NAS and anything else that speaks S3. Fill in Bucket if the keys are only for one." : {
 
     },
-    "Forget Service" : {
+    "Forget" : {
+
+    },
+    "Forget “%@”?" : {
+
+    },
+    "Forget…" : {
 
     },
     "Forward" : {
@@ -883,6 +925,12 @@
     "It needs the Storage Blob Data Reader or Contributor role. Owner, Contributor and Reader on the account don’t include access to the data itself." : {
 
     },
+    "Its key is removed from your Keychain, and you’ll need it again to connect. Nothing stored in the account is touched." : {
+
+    },
+    "Its permissions were chosen when it was made, or the account may not allow keys. Whoever manages the account can say." : {
+
+    },
     "It’ll go to %@ in %@." : {
       "localizations" : {
         "en" : {
@@ -903,6 +951,18 @@
 
     },
     "Keep Both" : {
+
+    },
+    "Keep in my Keychain" : {
+
+    },
+    "Key or SAS:" : {
+
+    },
+    "Keys that start with ASIA are temporary and won’t work for long. Sign in with a profile instead." : {
+
+    },
+    "Keys:" : {
 
     },
     "Kind" : {
@@ -1070,13 +1130,13 @@
     "Paste" : {
 
     },
+    "Paste a key, SAS or connection string" : {
+
+    },
     "Path" : {
 
     },
     "Places" : {
-
-    },
-    "Profile:" : {
 
     },
     "Put Blob (single-shot)" : {
@@ -1128,9 +1188,6 @@
     "Refresh" : {
 
     },
-    "Region" : {
-
-    },
     "Region:" : {
 
     },
@@ -1180,7 +1237,13 @@
     "Save downloaded files to:" : {
 
     },
+    "Saved Keys" : {
+
+    },
     "Saved Places" : {
+
+    },
+    "Secret access key:" : {
 
     },
     "See folders you viewed next" : {
@@ -1199,6 +1262,9 @@
 
     },
     "Settings…" : {
+
+    },
+    "Shared access signature" : {
 
     },
     "Show All" : {
@@ -1253,6 +1319,9 @@
 
     },
     "Sign In…" : {
+
+    },
+    "Sign in to see the rest of your accounts." : {
 
     },
     "Sign in to see your storage accounts." : {
@@ -1312,7 +1381,7 @@
     "Strata Help" : {
 
     },
-    "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, so anything signed in there works here. Strata never stores your credentials." : {
+    "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, so anything signed in there works here. Keys you enter yourself are kept in your Keychain." : {
 
     },
     "Strata can check GitHub once a week and let you know when a new version is available. Nothing about you or your storage accounts is sent — it is one request for the repository's latest release.\n\nYou can change this any time in Settings ▸ Updates." : {
@@ -1342,6 +1411,18 @@
     "Switch between List and Columns" : {
 
     },
+    "That SAS has run out." : {
+
+    },
+    "That SAS is for a single blob. Strata needs one for a container or the whole account." : {
+
+    },
+    "That SAS is for one container. Enter which." : {
+
+    },
+    "That isn’t a storage key, a SAS or a connection string. Copy one whole from the storage account’s page in the Azure portal." : {
+
+    },
     "That isn’t an address Strata can use. Enter only where the service is, without a bucket." : {
 
     },
@@ -1349,6 +1430,12 @@
 
     },
     "That name is too long." : {
+
+    },
+    "That’s for a different account, “%@”." : {
+
+    },
+    "That’s for an account outside the public Azure cloud, which Strata can’t connect to yet." : {
 
     },
     "The AWS CLI couldn’t be started: %@" : {
@@ -1360,6 +1447,9 @@
     "The AWS CLI returned credentials Strata couldn’t read." : {
 
     },
+    "The AWS profile it uses stays as it is, and nothing stored in the service is touched." : {
+
+    },
     "The Azure CLI couldn’t be started: %@" : {
 
     },
@@ -1367,6 +1457,9 @@
 
     },
     "The Azure CLI returned a token Strata couldn’t read." : {
+
+    },
+    "The Keychain wouldn’t do that: %@" : {
 
     },
     "The container is being deleted." : {
@@ -1393,6 +1486,15 @@
     "The folder still has something in it." : {
 
     },
+    "The key for “%@” doesn’t allow this." : {
+
+    },
+    "The key for “%@” isn’t in the Keychain any more." : {
+
+    },
+    "The key for “%@” wasn’t accepted." : {
+
+    },
     "The latest release tag (\"%@\") isn’t a recognizable version number." : {
 
     },
@@ -1402,11 +1504,21 @@
     "The name “%@” is already taken." : {
 
     },
+    "The old one is replaced once the new one works." : {
+
+    },
     "The service didn’t accept this profile’s keys." : {
 
     },
-    "The service’s keys go in an AWS profile, and there aren’t any yet. Run “aws configure --profile …” in Terminal, enter the keys, then come back." : {
-
+    "The shared access signature for “%@” ran out on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The shared access signature for “%1$@” ran out on %2$@."
+          }
+        }
+      }
     },
     "The storage account’s firewall or private-endpoint settings probably don’t allow this network." : {
 
@@ -1424,10 +1536,16 @@
     "The “%@” profile needs a code from your authenticator." : {
 
     },
+    "Their keys are in your Keychain. Add one with Go ▸ Connect to Storage Account…" : {
+
+    },
     "There is nothing inside to delete." : {
 
     },
     "There’s already a folder called “%@” here." : {
+
+    },
+    "There’s already an AWS profile called “%@”. Choose another name." : {
 
     },
     "There’s no bucket called “%@”." : {
@@ -1446,6 +1564,9 @@
 
     },
     "There’s nothing here to upload." : {
+
+    },
+    "These keys can’t list buckets. If they’re for one of them, enter which." : {
 
     },
     "They’ll go to %@ in %@." : {
@@ -1486,10 +1607,16 @@
     "This copies one object (%@) to its new name, then deletes the original." : {
 
     },
+    "This key can’t list containers. If it’s for one of them, enter which." : {
+
+    },
     "This link will stop working sooner than you asked." : {
 
     },
     "This object is archived." : {
+
+    },
+    "This replaces the keys already saved under that name." : {
 
     },
     "This replaces the service already saved under that name." : {
@@ -1520,6 +1647,15 @@
 
     },
     "Undo" : {
+
+    },
+    "Update" : {
+
+    },
+    "Update Key…" : {
+
+    },
+    "Update the Key for “%@”" : {
 
     },
     "Updates" : {
@@ -1575,6 +1711,15 @@
     "Upload…" : {
 
     },
+    "Use Access Keys…" : {
+
+    },
+    "Use a Key…" : {
+
+    },
+    "Use an AWS Profile" : {
+
+    },
     "Use https for a service that isn’t on this network. Over http, anyone on the way could read your files." : {
 
     },
@@ -1612,6 +1757,9 @@
 
     },
     "Welcome to Strata" : {
+
+    },
+    "What to call it" : {
 
     },
     "Window" : {
@@ -1685,6 +1833,9 @@
 
     },
     "unknown" : {
+
+    },
+    "until %@" : {
 
     },
     "“%@” already exists in “%@”." : {

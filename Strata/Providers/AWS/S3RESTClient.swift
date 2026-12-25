@@ -725,7 +725,9 @@ struct S3RESTClient: Sendable {
             // Only what this attempt could have used: several requests refused together
             // would otherwise each throw away the replacement the first one fetched.
             await credentialSource.invalidate(issuedBefore: started)
-            return try await attempt()
+            do { return try await attempt() } catch { throw credentialSource.explain(error) }
+        } catch {
+            throw credentialSource.explain(error)
         }
     }
 

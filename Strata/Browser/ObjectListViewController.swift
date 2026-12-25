@@ -511,13 +511,12 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
         isLoading = false
         let kind = provider?.kind ?? .azureBlob
         let message = StorageErrorText.message(for: error, kind: kind)
-        // With a button that signs in, there's no need to say where to find it.
-        let signsIn = SignIn.offered(for: error, kind: kind, name: provider?.displayName) != nil
-        let action = signsIn ? MessageAction.signIn : .tryAgain
+        // With a button that puts it right, there's no need to say where to find it.
+        let action = provider.map { MessageAction.after(error, account: $0.account) } ?? .tryAgain
         showEmptyState(
             symbol: "exclamationmark.triangle",
             title: String(localized: "Couldn\u{2019}t Load"),
-            subtitle: signsIn ? message.summary : message.full,
+            subtitle: action == .tryAgain ? message.full : message.summary,
             actionTitle: action.title,
             action: action.selector
         )

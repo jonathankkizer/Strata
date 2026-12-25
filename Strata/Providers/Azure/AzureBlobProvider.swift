@@ -10,7 +10,9 @@ final class AzureBlobProvider: StorageProvider {
     let endpoint: AzureStorageEndpoint
 
     private let client: AzureBlobRESTClient
-    private let tokenSource: any AzureTokenSource
+    private let tokenSource: (any AzureTokenSource)?
+    /// Set when the key is for this one alone, and couldn't list it.
+    private let onlyContainer: String?
 
     /// Bearer/Entra calls require this header or the service rejects the token
     /// ("Authentication scheme Bearer is not supported in this version").
@@ -26,6 +28,7 @@ final class AzureBlobProvider: StorageProvider {
         self.displayName = displayName
         self.endpoint = endpoint
         self.tokenSource = tokenSource
+        self.onlyContainer = nil
         self.client = AzureBlobRESTClient(
             endpoint: endpoint,
             tokenSource: tokenSource,
@@ -34,14 +37,24 @@ final class AzureBlobProvider: StorageProvider {
         )
     }
 
+    /// With a key somebody entered.
+    init(endpoint: AzureStorageEndpoint, secret: SavedSecret, container: String?, session: URLSession = .strataPrivate) {
+        self.displayName = endpoint.account
+        self.endpoint = endpoint
+        self.tokenSource = nil
+        self.onlyContainer = container
+        self.client = AzureBlobRESTClient(endpoint: endpoint, credential: AzureSavedKey(account: endpoint.account, secret: secret), session: session)
+    }
+
     /// The sign-in that's been used, once one has.
     func directory() async -> AzureDirectory? {
-        guard let token = try? await tokenSource.token(asOf: Date()), let subscription = token.subscription, let tenant = token.tenant else { return nil }
+        guard let token = try? await tokenSource?.token(asOf: Date()), let subscription = token.subscription, let tenant = token.tenant else { return nil }
         return AzureDirectory(subscription: subscription, tenant: tenant)
     }
 
     func listContainers() async throws -> [StorageContainer] {
-        try await client.listAllContainers()
+        if let onlyContainer { return [StorageContainer(name: onlyContainer)] }
+        return try await client.listAllContainers()
     }
 
     func listObjects(in container: StorageContainer, prefix: String) async throws -> [StorageObject] {
