@@ -26,8 +26,8 @@ Finder-style Favorites section in the sidebar, across accounts. A unit-test suit
 covers the prediction/parsing/sort/naming/history/favorites logic.
 
 **AWS S3 works too**, through the same browser: pick a profile from `~/.aws/config`
-and Strata signs in with the AWS CLI (SSO, assume-role and static keys all work,
-since the CLI resolves them). Buckets in other regions are found automatically, and
+and Strata signs in with the AWS CLI (SSO, `aws login`, assume-role with or without an
+MFA code, and static keys all work, since the CLI resolves them). Buckets in other regions are found automatically, and
 uploads predict whether they'll emit `s3:ObjectCreated:Put` or
 `:CompleteMultipartUpload`. Delete works on both clouds, and says whether the
 account will keep what you delete.
@@ -39,6 +39,11 @@ signing in with an AWS CLI profile.
 temporary links, and copies between folders, buckets and accounts by copy and paste or
 by dragging. View ▸ Show Two Panes (⌘\) puts two places side by side, each in its own
 account.
+
+**Signing in doesn't need Terminal.** The CLIs still do it and keep the result, but Strata
+starts them: Sign In… opens the browser and carries on by itself afterwards. An Azure
+account stays with the sign-in that opened it, whatever `az` has selected since, and the
+Connect sheet lists accounts from every directory `az` is signed in to.
 
 See [`ROADMAP.md`](ROADMAP.md) for the backlog and [`TODO.md`](TODO.md) for the
 defects and polish items from the September 2026 review.

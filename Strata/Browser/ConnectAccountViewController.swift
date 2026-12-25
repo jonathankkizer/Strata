@@ -38,6 +38,14 @@ final class ConnectAccountViewController: NSViewController {
     // Fallback / error state
     private let fallbackStack = NSStackView()
     private let fallbackLabel = NSTextField(wrappingLabelWithString: "")
+    /// Signs in, or leads to what's needed for it.
+    private let fallbackIcon = NSImageView()
+    private let tryAgainButton = NSButton(title: String(localized: "Try Again"), target: nil, action: nil)
+    private let remedyButton = NSButton(title: "", target: nil, action: nil)
+    private var remedy: Remedy?
+    private enum Remedy { case signIn(SignIn), getCLI(ProviderKind) }
+    /// Replaceable in tests.
+    var performSignIn: (SignIn, String?) async throws -> Void = { try await $0.perform(code: $1) }
 
     // Manual entry — shown in all non-loading states
     private let manualField = NSTextField()
@@ -47,7 +55,7 @@ final class ConnectAccountViewController: NSViewController {
 
     // Bottom buttons
     /// Adds an S3-compatible service, which nothing can list.
-    private let addServiceButton = NSButton(title: String(localized: "Add Service\u{2026}"), target: nil, action: nil)
+    private let addServiceButton = NSButton(title: "", target: nil, action: nil)
     private var serviceForm: S3ServiceFormView?
     private let services: S3ServiceStore
     private let profileNames: () -> [String]
@@ -60,8 +68,8 @@ final class ConnectAccountViewController: NSViewController {
     private enum State { case loading, list, fallback(String), form }
     private var state: State = .loading
 
-    /// Shared by the loading and list states so the sheet doesn't resize when the
-    /// accounts land. The fallback state is genuinely terminal and sizes to itself.
+    /// Shared by every state, so the sheet doesn't resize when the accounts land, or
+    /// don't.
     private static let listBodyHeight: CGFloat = 284
 
     private var allAccounts: [ConnectableAccount] = []
@@ -104,7 +112,7 @@ final class ConnectAccountViewController: NSViewController {
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let subtitleLabel = NSTextField(labelWithString: String(localized: "Choose an account from a provider you\u{2019}re already signed in to."))
+        let subtitleLabel = NSTextField(labelWithString: String(localized: "Choose an account from a provider you\u{2019}re signed in to."))
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -328,16 +336,25 @@ final class ConnectAccountViewController: NSViewController {
         fallbackStack.orientation = .vertical
         fallbackStack.alignment = .centerX
         fallbackStack.spacing = 6
-        fallbackStack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        fallbackStack.edgeInsets = NSEdgeInsets(top: 16, left: 40, bottom: 16, right: 40)
         fallbackStack.translatesAutoresizingMaskIntoConstraints = false
-        fallbackStack.addArrangedSubview(fallbackLabel)
+        fallbackIcon.symbolConfiguration = .init(pointSize: 34, weight: .light)
+        fallbackIcon.contentTintColor = .tertiaryLabelColor
+        // The centre, for the reason `buildLoadingState` gives.
+        fallbackStack.addView(fallbackIcon, in: .center)
+        fallbackStack.addView(fallbackLabel, in: .center)
+        fallbackStack.setCustomSpacing(12, after: fallbackIcon)
+        fallbackStack.setCustomSpacing(14, after: fallbackLabel)
+        remedyButton.bezelStyle = .rounded
+        remedyButton.target = self
+        remedyButton.action = #selector(applyRemedy(_:))
+        fallbackStack.addView(remedyButton, in: .center)
 
-        // The message often says to fix something in Terminal and try again; this is
-        // the "again", without switching providers back and forth to get it.
-        let tryAgain = NSButton(title: String(localized: "Try Again"), target: self, action: #selector(tryAgain(_:)))
-        tryAgain.bezelStyle = .rounded
-        tryAgain.controlSize = .small
-        fallbackStack.addArrangedSubview(tryAgain)
+        // Some of these are fixed somewhere else first; this is trying again after, without switching providers back and forth to get it.
+        tryAgainButton.target = self
+        tryAgainButton.action = #selector(tryAgain(_:))
+        tryAgainButton.bezelStyle = .rounded
+        fallbackStack.addView(tryAgainButton, in: .center)
     }
 
     @objc private func tryAgain(_ sender: Any?) {
@@ -365,10 +382,18 @@ final class ConnectAccountViewController: NSViewController {
 
         case .list:
             spinner.stopAnimation(nil)
-            if selectedKind == .s3Compatible {
+            switch selectedKind {
+            case .s3Compatible:
                 // A name alone says nothing about where such a service is.
                 manualField.isHidden = true
+                addServiceButton.title = String(localized: "Add Service\u{2026}")
                 addServiceButton.isHidden = false
+            case .azureBlob:
+                // For accounts that belong to somebody else, or to another directory.
+                addServiceButton.title = String(localized: "Sign In\u{2026}")
+                addServiceButton.isHidden = false
+            case .s3:
+                break
             }
             embed(listStack, in: bodyContainer, height: Self.listBodyHeight)
             view.window?.makeFirstResponder(searchField)
@@ -376,8 +401,22 @@ final class ConnectAccountViewController: NSViewController {
         case .fallback(let message):
             spinner.stopAnimation(nil)
             fallbackLabel.stringValue = message
-            embed(fallbackStack, in: bodyContainer, height: 120)
-            view.window?.makeFirstResponder(manualField)
+            remedyButton.isHidden = remedy == nil
+            tryAgainButton.isHidden = false
+            // A name can't be connected to without what's missing.
+            manualField.isHidden = remedy != nil
+            fallbackIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            switch remedy {
+            case .signIn:
+                remedyButton.title = String(localized: "Sign In\u{2026}")
+                tryAgainButton.isHidden = true
+                fallbackIcon.image = NSImage(systemSymbolName: "person.badge.key", accessibilityDescription: nil)
+            case .getCLI(let kind):
+                remedyButton.title = String(localized: "Get the \(kind == .azureBlob ? "Azure" : "AWS") CLI\u{2026}")
+            case nil: break
+            }
+            embed(fallbackStack, in: bodyContainer, height: Self.listBodyHeight)
+            view.window?.makeFirstResponder(remedy == nil ? manualField : remedyButton)
 
         case .form:
             spinner.stopAnimation(nil)
@@ -436,6 +475,7 @@ final class ConnectAccountViewController: NSViewController {
         manualField.placeholderString = Self.manualEntryPlaceholder(for: kind)
         allAccounts = []
         filteredAccounts = []
+        remedy = nil
         tableView.reloadData()
         applyState(.loading)
         loadToken += 1
@@ -462,6 +502,7 @@ final class ConnectAccountViewController: NSViewController {
                 }
             } catch {
                 guard self.view.window != nil, token == self.loadToken else { return }
+                self.remedy = Self.remedy(for: error, kind: kind)
                 self.applyState(.fallback(self.fallbackMessage(for: error, kind: kind)))
             }
         }
@@ -486,8 +527,27 @@ final class ConnectAccountViewController: NSViewController {
         case .azureBlob:
             return String(localized: "No storage accounts found under your Azure sign-in.")
         case .s3, .s3Compatible:
-            return String(localized: "No AWS profiles found in ~/.aws. Run \u{2018}aws configure\u{2019} (or \u{2018}aws sso login\u{2019}) and try again.")
+            return String(localized: "No AWS profiles found in ~/.aws. Run \u{201C}aws configure sso\u{201D} or \u{201C}aws configure\u{201D} in Terminal to make one.")
         }
+    }
+
+    private static func remedy(for error: Error, kind: ProviderKind) -> Remedy? {
+        switch error {
+        case AzureCLIError.binaryNotFound, AWSCLIError.binaryNotFound: .getCLI(kind)
+        default: SignIn.offered(for: error, kind: kind, name: nil).map(Remedy.signIn)
+        }
+    }
+
+    @objc private func applyRemedy(_ sender: Any?) {
+        switch remedy {
+        case .signIn(let signIn): begin(signIn)
+        case .getCLI(let kind): NSWorkspace.shared.open(SignIn.installPage(for: kind))
+        case nil: break
+        }
+    }
+
+    private func begin(_ signIn: SignIn) {
+        presentAsSheet(SignInViewController(signIn, perform: performSignIn, onSignedIn: { [weak self] in self?.reload() }))
     }
 
     /// Only offers manual entry when it could work. A missing or signed-out CLI
@@ -497,8 +557,8 @@ final class ConnectAccountViewController: NSViewController {
         switch error {
         case AzureManagementError.managementForbidden:
             return String(localized: "Your sign-in can\u{2019}t list storage accounts, which needs Reader access to the subscription. You can still enter a name below.")
-        case AzureManagementError.unauthorized:
-            return String(localized: "Azure didn\u{2019}t accept this sign-in. Run \u{201C}az login\u{201D} in Terminal, then try again.")
+        case AzureManagementError.unauthorized, AzureCLIError.signInRequired:
+            return String(localized: "Sign in to see your storage accounts.")
         case let error as AzureCLIError:
             return StorageErrorText.message(for: error, kind: kind).full
         case let error as AWSCLIError:
@@ -582,7 +642,9 @@ final class ConnectAccountViewController: NSViewController {
         return text
     }
 
-    @objc private func addService(_ sender: Any?) { applyState(.form) }
+    @objc private func addService(_ sender: Any?) {
+        if selectedKind == .azureBlob { begin(.azure(AzureSignInHint())) } else { applyState(.form) }
+    }
 
     /// Forgets a saved service. What's stored in it isn't touched.
     @objc private func removeService(_ sender: Any?) {
@@ -601,6 +663,9 @@ final class ConnectAccountViewController: NSViewController {
             return
         }
         guard let name = resolvedAccountName() else { return }
+        if case .list = state, tableView.selectedRow >= 0, let directory = filteredAccounts[tableView.selectedRow].directory {
+            AzureDirectoryStore().save(directory, for: name)
+        }
         onConnect(ProviderAccount(kind: selectedKind, name: name))
         dismiss(nil)
     }

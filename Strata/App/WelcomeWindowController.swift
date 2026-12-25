@@ -135,14 +135,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         versionLabel.font = .systemFont(ofSize: 12)
         versionLabel.textColor = .secondaryLabelColor
 
-        // The one thing a first-run user has to know: Strata has no credentials of its
-        // own and never will. If `az login` hasn't happened, connecting cannot work,
-        // and saying so here beats an auth error later.
+        // What a first-run user has to know: whose sign-ins these are, and where they go.
         let signInNote = NSTextField(wrappingLabelWithString:
             String(localized: """
                 Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, \
-                using the sign-in you already have. Run az login or aws configure once, and Strata asks the \
-                CLI for fresh credentials each time. It never stores them.
+                using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, \
+                so anything signed in there works here. Strata never stores your credentials.
                 """)
         )
         signInNote.font = .systemFont(ofSize: 11)

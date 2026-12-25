@@ -198,6 +198,7 @@ enum MainMenu {
             menu.addItem(.separator())
             // ⌘K mirrors Finder's "Connect to Server…".
             menu.addItem(withTitle: String(localized: "Connect to Storage Account…"), action: #selector(BrowserSplitViewController.connectStorageAccount(_:)), keyEquivalent: "k")
+            menu.addItem(withTitle: String(localized: "Sign In Again\u{2026}"), action: #selector(BrowserSplitViewController.signInAgain(_:)), keyEquivalent: "")
         }
     }
 

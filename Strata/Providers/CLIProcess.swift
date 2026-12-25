@@ -52,7 +52,9 @@ enum CLIProcess {
     ///
     /// Output is drained while the process runs rather than at exit, so a CLI that
     /// writes more than a pipe buffer can't deadlock waiting for a reader.
-    static func run(binary: String, arguments: [String], timeout: Duration = .seconds(60)) async throws -> Data {
+    ///
+    /// `input` is what to answer if it asks for something, such as a one-time code.
+    static func run(binary: String, arguments: [String], input: String? = nil, timeout: Duration = .seconds(60)) async throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = arguments
@@ -64,7 +66,16 @@ enum CLIProcess {
         process.standardError = stderr
         // Nobody can answer a prompt here, so a CLI that asks gets end-of-file and
         // fails, rather than waiting out the timeout.
-        process.standardInput = FileHandle.nullDevice
+        if let input {
+            // Written before there's a reader. It's short enough to wait in the pipe, and
+            // writing to a program that has already given up would end this one.
+            let stdin = Pipe()
+            try stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8))
+            try stdin.fileHandleForWriting.close()
+            process.standardInput = stdin
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
         let collected = OutputBuffers()
         stdout.fileHandleForReading.readabilityHandler = { collected.receive($0.availableData, stream: .out, handle: $0) }
         stderr.fileHandleForReading.readabilityHandler = { collected.receive($0.availableData, stream: .err, handle: $0) }
@@ -115,6 +126,18 @@ enum CLIProcess {
             throw Failure.exited(status: status, message: message?.isEmpty == false ? message! : "exit \(status)")
         }
         return collected.out
+    }
+
+    /// What a CLI wrote about a failure, without the labels it puts in front and the
+    /// warnings that have nothing to do with it.
+    static func explanation(from output: String) -> String {
+        var lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("WARNING:") }
+        let label = /^(aws: )?(\[ERROR\]|ERROR): */
+        // Anything before the error is a prompt or a grumble from the tool's own workings.
+        if let first = lines.firstIndex(where: { $0.contains(label) }) { lines.removeFirst(first) }
+        lines = lines.map { $0.replacing(label, with: "") }
+        return lines.isEmpty ? output.trimmingCharacters(in: .whitespacesAndNewlines) : lines.joined(separator: "\n")
     }
 
     /// How long a process gets to exit on its own once asked to.

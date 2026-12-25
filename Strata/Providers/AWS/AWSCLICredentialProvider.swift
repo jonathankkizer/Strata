@@ -8,6 +8,8 @@ enum AWSCLIError: Error, Sendable, Equatable {
     /// The CLI resolved the profile but the credentials it returned have already
     /// expired — an SSO session that needs `aws sso login` again.
     case credentialsExpired(profile: String)
+    /// The profile's role wants a code from an authenticator.
+    case codeRequired(profile: String, device: String)
     case timedOut(seconds: Int)
 
     init(_ failure: CLIProcess.Failure) {
@@ -15,6 +17,33 @@ enum AWSCLIError: Error, Sendable, Equatable {
         case .launchFailed(let message): self = .launchFailed(message: message)
         case .exited(let status, let message): self = .commandFailed(status: status, message: message)
         case .timedOut(let seconds): self = .timedOut(seconds: seconds)
+        }
+    }
+
+    /// The CLI fails the same way whatever went wrong, so this tells apart the failures that
+    /// signing in would fix by what it says.
+    func about(profile: String) -> AWSCLIError {
+        guard case .commandFailed(_, let message) = self else { return self }
+        if let match = message.firstMatch(of: /Enter MFA code for (\S+?):?(\s|$)/), !message.contains("An error occurred") {
+            return .codeRequired(profile: profile, device: String(match.1))
+        }
+        // A network failure, whose address can have "sso" in it.
+        if message.contains("connect to the endpoint") { return self }
+        return message.contains(/(?i)sso token|token from sso|sso session|login session|aws sso login|aws login|token has expired/)
+            ? .credentialsExpired(profile: profile) : self
+    }
+}
+
+/// Running `aws`, wherever it is.
+enum AWSCLI {
+    static func run(_ arguments: [String], explicitPath: String? = nil, input: String? = nil, timeout: Duration = .seconds(60)) async throws -> Data {
+        guard let binary = await CLIProcess.locate("aws", explicitPath: explicitPath ?? StrataDefaults.awsCLIPath) else {
+            throw AWSCLIError.binaryNotFound
+        }
+        do {
+            return try await CLIProcess.run(binary: binary, arguments: arguments, input: input, timeout: timeout)
+        } catch let failure as CLIProcess.Failure {
+            throw AWSCLIError(failure)
         }
     }
 }
@@ -27,11 +56,13 @@ extension AWSCLIError: LocalizedError {
         case .launchFailed(let message):
             return String(localized: "The AWS CLI couldn\u{2019}t be started: \(message)")
         case .commandFailed(_, let message):
-            return message
+            return CLIProcess.explanation(from: message)
         case .malformedResponse:
             return String(localized: "The AWS CLI returned credentials Strata couldn\u{2019}t read.")
         case .credentialsExpired(let profile):
-            return String(localized: "The sign-in for the \u{201C}\(profile)\u{201D} profile has expired.")
+            return String(localized: "You need to sign in to use the \u{201C}\(profile)\u{201D} profile.")
+        case .codeRequired(let profile, _):
+            return String(localized: "The \u{201C}\(profile)\u{201D} profile needs a code from your authenticator.")
         case .timedOut(let seconds):
             return String(localized: "The AWS CLI didn\u{2019}t answer within \(seconds) seconds.")
         }
@@ -45,8 +76,8 @@ extension AWSCLIError: LocalizedError {
             return String(localized: "Check that \u{201C}aws configure export-credentials\u{201D} works for this profile in Terminal. Strata needs AWS CLI 2.13 or later.")
         case .malformedResponse:
             return String(localized: "Updating the AWS CLI may help.")
-        case .credentialsExpired(let profile):
-            return String(localized: "Run \u{201C}aws sso login --profile \(profile)\u{201D} in Terminal, then try again.")
+        case .credentialsExpired, .codeRequired:
+            return String(localized: "Choose Go \u{25B8} Sign In Again\u{2026}, then try again.")
         case .timedOut, .launchFailed:
             return String(localized: "Check that the AWS CLI works in Terminal.")
         }
@@ -104,17 +135,7 @@ actor AWSCLICredentialProvider: AWSCredentialSource {
         runner: (@Sendable ([String]) async throws -> Data)? = nil
     ) {
         self.configuration = configuration
-        self.runner = runner ?? { arguments in
-            let explicitPath = configuration.explicitBinaryPath ?? StrataDefaults.awsCLIPath
-            guard let binary = await CLIProcess.locate("aws", explicitPath: explicitPath) else {
-                throw AWSCLIError.binaryNotFound
-            }
-            do {
-                return try await CLIProcess.run(binary: binary, arguments: arguments)
-            } catch let failure as CLIProcess.Failure {
-                throw AWSCLIError(failure)
-            }
-        }
+        self.runner = runner ?? { try await AWSCLI.run($0, explicitPath: configuration.explicitBinaryPath) }
     }
 
     func credentials(asOf now: Date = Date()) async throws -> AWSCredentials {
@@ -151,11 +172,16 @@ actor AWSCLICredentialProvider: AWSCredentialSource {
     // MARK: - Fetching
 
     private func fetch() async throws -> AWSCredentials {
-        let output = try await runner([
-            "configure", "export-credentials",
-            "--profile", configuration.profile,
-            "--format", "process",
-        ])
+        let output: Data
+        do {
+            output = try await runner([
+                "configure", "export-credentials",
+                "--profile", configuration.profile,
+                "--format", "process",
+            ])
+        } catch let error as AWSCLIError {
+            throw error.about(profile: configuration.profile)
+        }
         do {
             return try JSONDecoder().decode(ExportedCredentials.self, from: output).makeCredentials()
         } catch is DecodingError {

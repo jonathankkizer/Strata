@@ -510,12 +510,16 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
     private func present(_ error: Error) {
         isLoading = false
         let kind = provider?.kind ?? .azureBlob
+        let message = StorageErrorText.message(for: error, kind: kind)
+        // With a button that signs in, there's no need to say where to find it.
+        let signsIn = SignIn.offered(for: error, kind: kind, name: provider?.displayName) != nil
+        let action = signsIn ? MessageAction.signIn : .tryAgain
         showEmptyState(
             symbol: "exclamationmark.triangle",
             title: String(localized: "Couldn\u{2019}t Load"),
-            subtitle: StorageErrorText.message(for: error, kind: kind).full,
-            actionTitle: String(localized: "Try Again"),
-            action: #selector(BrowserSplitViewController.refreshListing(_:))
+            subtitle: signsIn ? message.summary : message.full,
+            actionTitle: action.title,
+            action: action.selector
         )
     }
 
@@ -523,14 +527,14 @@ final class ObjectListViewController: NSViewController, NSTableViewDataSource, N
 
     /// Routes informational text from external callers (e.g. BrowserSplitViewController)
     /// through the empty-state view with a neutral symbol.
-    func showMessage(_ text: String, canTryAgain: Bool = false) {
+    func showMessage(_ text: String, action: MessageAction? = nil) {
         spinner.stopAnimation(nil)
         showEmptyState(
-            symbol: canTryAgain ? "exclamationmark.triangle" : "cloud",
+            symbol: action == nil ? "cloud" : "exclamationmark.triangle",
             title: text,
             subtitle: nil,
-            actionTitle: canTryAgain ? String(localized: "Try Again") : nil,
-            action: canTryAgain ? #selector(BrowserSplitViewController.refreshListing(_:)) : nil
+            actionTitle: action?.title,
+            action: action?.selector
         )
     }
 

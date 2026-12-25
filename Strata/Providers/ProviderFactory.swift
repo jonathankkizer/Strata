@@ -14,7 +14,9 @@ enum ProviderFactory {
             return AzureBlobProvider(
                 displayName: account.name,
                 endpoint: AzureStorageEndpoint(account: account.name),
-                tokenSource: AzureCLITokenProvider()
+                tokenSource: AzureCLITokenProvider(configuration: .init(
+                    subscription: AzureDirectoryStore().directory(for: account.name)?.subscription
+                ))
             )
         case .s3:
             // The profile's own `region` is the starting point; buckets living

@@ -360,13 +360,13 @@
     "Asks GitHub once a week whether a newer version has been released, and offers to open the release page if so. Nothing about you or your storage accounts is sent, and Strata never installs anything by itself." : {
 
     },
+    "Authenticator code" : {
+
+    },
     "Azure CLI:" : {
 
     },
     "Azure didn’t accept this sign-in." : {
-
-    },
-    "Azure didn’t accept this sign-in. Run “az login” in Terminal, then try again." : {
 
     },
     "Back" : {
@@ -456,10 +456,19 @@
     "Choose" : {
 
     },
+    "Choose Go ▸ Sign In Again… and use an account in the storage account’s directory." : {
+
+    },
+    "Choose Go ▸ Sign In Again…, or check the keys in ~/.aws/credentials if it uses those." : {
+
+    },
+    "Choose Go ▸ Sign In Again…, then try again." : {
+
+    },
     "Choose a different name." : {
 
     },
-    "Choose an account from a provider you’re already signed in to." : {
+    "Choose an account from a provider you’re signed in to." : {
 
     },
     "Choose files or folders to upload to %@" : {
@@ -526,6 +535,9 @@
 
     },
     "Connect…" : {
+
+    },
+    "Console sign-in" : {
 
     },
     "Container" : {
@@ -739,6 +751,9 @@
     "Enter a name." : {
 
     },
+    "Enter the code from your authenticator" : {
+
+    },
     "Event: %@" : {
 
     },
@@ -775,6 +790,9 @@
     "Find…" : {
 
     },
+    "Finish in your browser. Strata carries on by itself when you’re done." : {
+
+    },
     "Fires s3:ObjectCreated:* and s3:ObjectCreated:Put subscriptions." : {
 
     },
@@ -803,6 +821,9 @@
 
     },
     "General" : {
+
+    },
+    "Get the %@ CLI…" : {
 
     },
     "GitHub returned HTTP %@ while checking for updates." : {
@@ -844,9 +865,6 @@
     "Hide Toolbar" : {
 
     },
-    "If it’s an SSO profile, run “aws sso login” in Terminal. Otherwise check the keys in ~/.aws/credentials." : {
-
-    },
     "Information" : {
 
     },
@@ -854,9 +872,6 @@
 
     },
     "Install it with “brew install awscli” (version 2.13 or later). If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
-
-    },
-    "Install it with “brew install azure-cli” and sign in with “az login”. If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
 
     },
     "It isn’t there any more." : {
@@ -879,6 +894,9 @@
       }
     },
     "It’s a Data Lake account, where folders are real directories rather than part of each name. Files in them can still be renamed." : {
+
+    },
+    "It’s a free download. If you already have it, set its location in Settings ▸ Accounts." : {
 
     },
     "It’s signed with the sign-in this window is using, which runs out at %@. A link can’t outlast it. It’s on the clipboard." : {
@@ -971,7 +989,7 @@
     "New folder in “%@”" : {
 
     },
-    "No AWS profiles found in ~/.aws. Run ‘aws configure’ (or ‘aws sso login’) and try again." : {
+    "No AWS profiles found in ~/.aws. Run “aws configure sso” or “aws configure” in Terminal to make one." : {
 
     },
     "No Account Connected" : {
@@ -1153,15 +1171,6 @@
     "Retry" : {
 
     },
-    "Run “aws sso login --profile %@” in Terminal, then try again." : {
-
-    },
-    "Run “az login” in Terminal, then try again." : {
-
-    },
-    "Run “az login” in Terminal, using an account in the storage account’s tenant, then try again." : {
-
-    },
     "S3-Compatible Storage" : {
 
     },
@@ -1237,6 +1246,21 @@
     "Shows the storage event each file will send before the upload starts. When off, uploads begin immediately and the events appear in the Transfers list." : {
 
     },
+    "Sign In" : {
+
+    },
+    "Sign In Again…" : {
+
+    },
+    "Sign In…" : {
+
+    },
+    "Sign in to see your storage accounts." : {
+
+    },
+    "Signing in to %@…" : {
+
+    },
     "Size" : {
 
     },
@@ -1288,7 +1312,7 @@
     "Strata Help" : {
 
     },
-    "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Run az login or aws configure once, and Strata asks the CLI for fresh credentials each time. It never stores them." : {
+    "Strata browses Azure Blob Storage, Amazon S3 and services compatible with it, using the sign-in you already have. Signing in is done by the Azure and AWS CLIs, so anything signed in there works here. Strata never stores your credentials." : {
 
     },
     "Strata can check GitHub once a week and let you know when a new version is available. Nothing about you or your storage accounts is sent — it is one request for the repository's latest release.\n\nYou can change this any time in Settings ▸ Updates." : {
@@ -1304,6 +1328,12 @@
 
     },
     "Strata couldn’t read this account’s retention policy. Assume this can’t be undone." : {
+
+    },
+    "Strata needs the %@ CLI to sign you in." : {
+
+    },
+    "Strata signs in through it. Install it with “brew install azure-cli”. If it’s installed somewhere unusual, set its location in Settings ▸ Accounts." : {
 
     },
     "Strata signs in through these tools, the same way they do in Terminal. Leave a field empty to let Strata find the tool itself." : {
@@ -1378,10 +1408,20 @@
     "The service’s keys go in an AWS profile, and there aren’t any yet. Run “aws configure --profile …” in Terminal, enter the keys, then come back." : {
 
     },
-    "The sign-in for the “%@” profile has expired." : {
+    "The storage account’s firewall or private-endpoint settings probably don’t allow this network." : {
 
     },
-    "The storage account’s firewall or private-endpoint settings probably don’t allow this network." : {
+    "The “%@” profile asks for one from %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The “%1$@” profile asks for one from %2$@."
+          }
+        }
+      }
+    },
+    "The “%@” profile needs a code from your authenticator." : {
 
     },
     "There is nothing inside to delete." : {
@@ -1592,6 +1632,15 @@
           }
         }
       }
+    },
+    "You need to sign in to Azure." : {
+
+    },
+    "You need to sign in to use the “%@” profile." : {
+
+    },
+    "You weren’t signed in to %@." : {
+
     },
     "Your sign-in can’t list storage accounts, which needs Reader access to the subscription. You can still enter a name below." : {
 

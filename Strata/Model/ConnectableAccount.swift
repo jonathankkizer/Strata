@@ -17,7 +17,11 @@ struct ConnectableAccount: Sendable, Hashable, Identifiable {
     /// namespace) accounts, which behave differently enough to be worth flagging.
     var badge: String?
 
-    init(name: String, detail: String, badge: String? = nil) {
+    /// Which Azure sign-in it came from.
+    var directory: AzureDirectory?
+
+    init(name: String, detail: String, badge: String? = nil, directory: AzureDirectory? = nil) {
+        self.directory = directory
         self.name = name
         self.detail = detail
         self.badge = badge
@@ -52,7 +56,8 @@ extension ConnectableAccount {
         self.init(
             name: account.name,
             detail: String(localized: "\(account.subscriptionName) \u{00B7} \(account.location)"),
-            badge: account.isHierarchicalNamespace ? String(localized: "Data Lake") : nil
+            badge: account.isHierarchicalNamespace ? String(localized: "Data Lake") : nil,
+            directory: account.directory
         )
     }
 
