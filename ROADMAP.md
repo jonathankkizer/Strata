@@ -51,9 +51,9 @@ Working today, on Azure Blob Storage, Amazon S3 and services compatible with S3:
 - **Welcome window** on first launch — app identity, what the `az` CLI sign-in is
   for, and saved places to jump straight into. Suppressed when there's an account
   to reconnect to; reopenable from Window ▸ Welcome to Strata (⇧⌘1).
-- **Check for Updates…** — a weekly (opt-in) and on-demand check against the
-  GitHub Releases API, with skip-this-version and a Settings ▸ Updates pane. Not
-  Sparkle: it reports and links, it never installs.
+- **Updates** through Sparkle — downloaded quietly and installed on quitting, with a
+  button in the title bar for anyone who'd rather have it now. Relaunching waits for
+  transfers and puts the windows back. Release notes ship inside the app.
 - **Settings** (grouped, content-sized) and a notarization-ready release workflow.
 
 ## Next steps / gaps
@@ -161,11 +161,3 @@ Still to do:
   its version from the tag and runs the tests before touching the certificate. All
   that is left is running `scripts/setup-release-secrets.sh` from a Mac that holds
   the Developer ID `.p12`. Local builds remain ad-hoc ("Sign to Run Locally").
-- **Updates**: the check is implemented (GitHub Releases API, no Sparkle), but it
-  cannot succeed yet and knows it. Two things are outstanding, both outside the
-  code: no release has been tagged, and while the repository is **private** the
-  `releases/latest` endpoint answers 404 to an unauthenticated caller — which is
-  why `.noReleaseFound` is a first-class, non-alarming result rather than an
-  error. Making the repository public resolves both the check and the
-  authenticated-download problem for release assets (and stops private macOS
-  Actions minutes billing at the 10× multiplier).

@@ -61,9 +61,8 @@ defects and polish items from the September 2026 review.
 - **macOS 26+.** Latest APIs, no back-compat conditionals.
 - **Non-sandboxed, Developer ID–signed + notarized** distribution (direct, not
   the App Store) — required to piggyback existing `aws`/`az` credentials.
-  Updates are a weekly check against the GitHub Releases API that points you at
-  the release page; deliberately not Sparkle, which would mean an updater
-  framework and a background installer for a one-endpoint job.
+- **One dependency.** [Sparkle](https://sparkle-project.org) installs updates, as it
+  does for most Mac apps from outside the App Store. Everything else is Apple's.
 
 See `DESIGN.md` for the full product and architecture writeup, and
 [`ROADMAP.md`](ROADMAP.md) for the near-term backlog.
@@ -97,6 +96,12 @@ xcodebuild -project Strata.xcodeproj -scheme Strata -configuration Debug build
 open Strata.xcodeproj
 ```
 
+The first build downloads Sparkle. If `xcodebuild` stops there without a word, it's
+waiting on a Keychain question it can't show (it looks for a github.com password);
+add `-packageAuthorizationProvider netrc`.
+
+A build made here is numbered 1 and never updates itself. Only released ones do.
+
 ### Signing note
 
 This machine currently has **no code-signing identity**, so the project is
@@ -117,9 +122,19 @@ tests can't run — even though the build itself would succeed.
 
 `.github/workflows/release.yml` is tag-triggered on `v*`. It runs the tests, imports
 a Developer ID cert, builds Release with hardened runtime (`--options=runtime`),
-makes a DMG, notarizes via `notarytool --wait`, staples, and publishes a GitHub
-Release. The version comes from the tag — `v0.3.0` builds `MARKETING_VERSION=0.3.0`
-— so there is no version to remember to bump.
+makes a DMG, notarizes via `notarytool --wait`, staples, signs the update feed, and
+publishes a GitHub Release. The version comes from the tag — `v0.3.0` builds
+`MARKETING_VERSION=0.3.0`.
+
+Before tagging, write what's new under `## 0.3.0` in `Strata/Resources/CHANGELOG.md`.
+The release won't build without it: it's what people see in the update window, in
+Help ▸ What's New in Strata, and on the release page.
+
+**Publishing a release is what sends it to everyone.** Strata reads its feed,
+`appcast.xml`, from whichever release GitHub calls the latest. To withdraw a bad
+release, mark the one before it as the latest, then ship a fixed version with a higher
+number; Strata never goes back to an older one. The newest disk image is always at
+<https://github.com/jonathankkizer/Strata/releases/latest/download/Strata.dmg>.
 
 One-time setup, from a Mac holding the Developer ID certificate:
 
@@ -129,7 +144,21 @@ One-time setup, from a Mac holding the Developer ID certificate:
 
 That sets the seven repo secrets the workflow reads: `BUILD_CERTIFICATE_BASE64`,
 `P12_PASSWORD`, `KEYCHAIN_PASSWORD`, `SIGNING_IDENTITY`, `APPLE_ID`,
-`APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`. Then:
+`APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`. The eighth, `SPARKLE_PRIVATE_KEY`, signs
+updates, and comes from the Keychain of the Mac that made it:
+
+```sh
+./scripts/setup-update-key.sh
+```
+
+Every copy of Strata refuses an update that key didn't sign, so keep a copy of it in a
+password manager. If it's ever lost, make another with Sparkle's `generate_keys` and
+put its public half in `Info.plist`: Sparkle accepts one change of key as long as the
+disk image is signed with the same Developer ID, which is why the workflow signs that
+too. It's a poor second: people wait 20 days for that update, and see no notes with it.
+Never change both at once.
+
+Then:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0

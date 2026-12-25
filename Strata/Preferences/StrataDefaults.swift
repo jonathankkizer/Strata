@@ -63,6 +63,26 @@ enum StrataDefaults {
         }
     }
 
+    /// The version that ran last, to tell a first launch after an update.
+    static var lastVersion: String? {
+        get { UserDefaults.strata.string(forKey: "LastVersion") }
+        set { UserDefaults.strata.set(newValue, forKey: "LastVersion") }
+    }
+
+    /// The last update whose release notes were on screen when it was chosen, so they
+    /// needn't be offered again once it's running.
+    static var updateNotesShownFor: String? {
+        get { UserDefaults.strata.string(forKey: "UpdateNotesShownFor") }
+        set { UserDefaults.strata.set(newValue, forKey: "UpdateNotesShownFor") }
+    }
+
+    /// Set as an update relaunches Strata. That ought to look like nothing happened, so the
+    /// windows come back even for someone who has them start afresh.
+    static var isRelaunchingForUpdate: Bool {
+        get { UserDefaults.strata.bool(forKey: "RelaunchingForUpdate") }
+        set { UserDefaults.strata.set(newValue, forKey: "RelaunchingForUpdate") }
+    }
+
     private static let azureCLIPathKey = "AzureCLIPath"
     private static let awsCLIPathKey = "AWSCLIPath"
 

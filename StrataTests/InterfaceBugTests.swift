@@ -304,7 +304,7 @@ struct InterfaceBugTests {
 
     @Test("Release notes keep their bold, code and links")
     func releaseNotes() {
-        let notes = UpdateAlertController.renderedReleaseNotes(body: "**Fixed** `az login` [more](https://example.com)")
+        let notes = ReleaseNotes.render("**Fixed** `az login` [more](https://example.com)")
         func attributes(at text: String) -> [NSAttributedString.Key: Any] {
             notes.attributes(at: (notes.string as NSString).range(of: text).location, effectiveRange: nil)
         }

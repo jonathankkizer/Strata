@@ -656,44 +656,93 @@ private final class UpdatesPreferencesViewController: PreferencePaneViewControll
         (NSApp.delegate as? AppDelegate)?.updateCoordinator
     }
 
+    private let lastCheckLabel = NSTextField(labelWithString: "")
+    private let checkNow = NSButton(title: String(localized: "Check Now"), target: nil, action: nil)
+    private var installs: NSButton?
+    private var checksObservation: NSKeyValueObservation?
+
     override func boxes() -> [NSBox] {
         [makeUpdatesBox()]
     }
 
     private func makeUpdatesBox() -> NSBox {
-        let checkbox = checkbox(
+        let checks = checkbox(
             String(localized: "Check for updates automatically"),
-            get: { [weak self] in self?.coordinator?.isAutoCheckEnabled == true },
-            set: { [weak self] in self?.coordinator?.setAutoCheckEnabled($0) }
+            get: { [weak self] in self?.coordinator?.updater?.automaticallyChecksForUpdates == true },
+            set: { [weak self] in
+                self?.coordinator?.updater?.automaticallyChecksForUpdates = $0
+                self?.refresh()
+            }
         )
+        let installs = checkbox(
+            String(localized: "Install updates automatically"),
+            get: { [weak self] in self?.coordinator?.updater?.automaticallyDownloadsUpdates == true },
+            set: { [weak self] in self?.coordinator?.updater?.automaticallyDownloadsUpdates = $0 }
+        )
+        checks.isEnabled = coordinator?.updater != nil
+        self.installs = installs
 
         let version = UpdateCoordinator.currentVersionString() ?? String(localized: "unknown")
         let versionLabel = NSTextField(labelWithString: String(localized: "You have Strata \(version)."))
-        versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        versionLabel.textColor = .secondaryLabelColor
         versionLabel.isSelectable = true
+        for label in [versionLabel, lastCheckLabel] {
+            label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            label.textColor = .secondaryLabelColor
+        }
+        let labels = NSStackView(views: [versionLabel, lastCheckLabel])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 2
 
-        let checkNow = NSButton(title: String(localized: "Check Now"), target: self, action: #selector(checkNow(_:)))
+        checkNow.target = self
+        checkNow.action = #selector(checkNow(_:))
         checkNow.bezelStyle = .rounded
 
-        let footer = NSStackView(views: [versionLabel, NSView(), checkNow])
+        let footer = NSStackView(views: [labels, NSView(), checkNow])
         footer.orientation = .horizontal
         footer.alignment = .centerY
         footer.spacing = 8
 
         return makeBox(titled: String(localized: "Updates"), content: [
-            setting(checkbox, caption:
+            setting(checks, caption: UpdateCoordinator.isDevelopmentBuild
+                ? String(localized: "This is a development build, which doesn\u{2019}t update itself.")
+                : String(localized: "Once a day. Nothing about you or your storage accounts is sent.")
+            ),
+            setting(installs, caption:
                 String(localized: """
-                    Asks GitHub once a week whether a newer version has been released, and \
-                    offers to open the release page if so. Nothing about you or your \
-                    storage accounts is sent, and Strata never installs anything by itself.
+                    Updates download in the background and are installed when you quit, or \
+                    straight away from the button in the title bar.
                     """)
             ),
             footer,
         ])
     }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        refresh()
+        checksObservation = coordinator?.updater?.observe(\.canCheckForUpdates) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        checksObservation = nil
+    }
+
+    private func refresh() {
+        let updater = coordinator?.updater
+        // Sparkle allows this only while it's allowed to look for them.
+        installs?.isEnabled = updater?.allowsAutomaticUpdates == true
+        installs?.state = updater?.automaticallyDownloadsUpdates == true ? .on : .off
+        checkNow.isEnabled = coordinator?.canCheck == true
+        lastCheckLabel.stringValue = updater?.lastUpdateCheckDate.map {
+            String(localized: "Last checked \($0.formatted(.relative(presentation: .named))).")
+        } ?? String(localized: "Not checked yet.")
+    }
+
     @objc private func checkNow(_ sender: Any?) {
-        coordinator?.checkManually()
+        coordinator?.check()
     }
 }

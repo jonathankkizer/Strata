@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Sets the seven repository secrets the release workflow needs.
+# Sets the seven repository secrets that signing and notarizing a release need. The
+# eighth, for signing updates, has a script of its own: setup-update-key.sh.
 #
 # Every value is piped to `gh` on stdin rather than passed as an argument, so
 # nothing lands in the shell history, the process list, or a file. The .p12 is
